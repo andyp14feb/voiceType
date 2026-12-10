@@ -1,0 +1,10 @@
+# Secrets / local config
+config.yaml
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Whisper model cache (if ever stored locally in-repo)
+.cache/

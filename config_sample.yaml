@@ -1,0 +1,41 @@
+# ===== VoiceType Config (SAMPLE) =====
+# Copy file ini jadi "config.yaml" lalu isi groq_api_key kamu sendiri.
+# config.yaml tidak di-commit ke git (lihat .gitignore) karena isinya API key.
+
+# Engine aktif: "whisper_small" | "whisper_medium" | "groq"
+engine: groq
+
+# API key untuk engine "groq" (ambil gratis di https://console.groq.com)
+groq_api_key: ""
+
+# Bahasa: "id" (Indonesia), "en" (English), atau null untuk auto-detect campur Indo+Inggris.
+# Catatan: auto-detect (null) lebih LAMBAT dan untuk kalimat pendek sering salah
+# tebak jadi bahasa lain. Set "id" kalau kamu mayoritas bicara Indonesia (lebih
+# cepat & akurat) — kata/istilah Inggris yang kamu selipkan biasanya tetap
+# terbaca benar oleh Whisper walau language dipaksa "id".
+language: id
+
+# Hotkey global untuk toggle mendengarkan on/off
+hotkey: "<ctrl>+<alt>+v"
+
+# Device audio input (null = default microphone)
+input_device: null
+
+# Kata kode suara -> aksi keyboard
+# Prefix "haha" dipakai supaya kata itu tidak ke-trigger kalau diucapkan
+# biasa di tengah kalimat (misal cerita yang memang menyebut kata "titik").
+voice_commands:
+  eo: enter               # "EO" -> Enter / ganti baris
+  haha enter: enter
+  haha ganti baris: enter
+  haha baris baru: enter
+  haha titik: "."
+  haha koma: ","
+  haha tanda tanya: "?"
+  haha seru: "!"
+  haha tanda seru: "!"
+  haha spasi: space
+  haha mundur: backspace
+  haha backspace: backspace
+  haha hapus kata: ctrl+backspace
+  haha tab: tab

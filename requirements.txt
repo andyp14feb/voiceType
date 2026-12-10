@@ -1,0 +1,8 @@
+faster-whisper==1.0.3
+sounddevice==0.4.6
+numpy==1.26.4
+pynput==1.7.7
+pystray==0.19.5
+Pillow==10.4.0
+PyYAML==6.0.2
+requests==2.32.3
