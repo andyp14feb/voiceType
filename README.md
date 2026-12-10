@@ -46,12 +46,18 @@ venv\Scripts\activate
 python main.py
 ```
 
-Akan muncul icon kecil di system tray. Ini **push-to-talk**: tekan
-**Ctrl+Alt+V** (default, bisa diubah di `config.yaml` -> `hotkey`) untuk
-**mulai** merekam — icon berubah merah. Bicara sebebasnya, boleh diam lama
-di tengah untuk berpikir, tidak akan terpotong. Tekan hotkey **lagi** saat
-kamu benar-benar **selesai bicara** — itu sinyal "selesai", rekaman langsung
-diproses dan diketikkan.
+Akan muncul icon kecil di system tray. Ada dua cara mengontrol rekaman,
+bisa dipakai bergantian:
+
+1. **Toggle** — tekan **Ctrl+Alt+V** (default, bisa diubah di `config.yaml`
+   -> `hotkey`) untuk **mulai** merekam, tekan **lagi** untuk berhenti &
+   langsung diketik.
+2. **Hold / walkie-talkie** — **TAHAN** tombol **Spasi** (atau **klik kiri
+   mouse**, default, bisa diubah di `config.yaml` -> `push_to_talk_key` /
+   `push_to_talk_mouse_button`) selama bicara, lalu **lepas** saat selesai
+   — otomatis berhenti & diketik, tidak perlu menekan apa pun lagi.
+
+Icon tray berubah merah saat sedang merekam.
 
 Klik kanan icon tray untuk keluar dari aplikasi.
 
@@ -85,6 +91,29 @@ agar tidak ada jendela console yang muncul), lalu letakkan shortcut itu di:
 shell:startup
 ```
 (ketik di Run / File Explorer address bar)
+
+## 6. Versi .exe (tidak perlu Python/venv untuk menjalankan)
+
+Supaya tidak perlu buka terminal setiap kali, VoiceType bisa dikompilasi
+jadi `VoiceType.exe` standalone pakai PyInstaller.
+
+Build (sekali saja, atau setiap ada perubahan kode):
+
+```powershell
+venv\Scripts\activate
+.\build.ps1
+```
+
+Hasilnya ada di `dist\VoiceType\VoiceType.exe`, lengkap dengan
+`config.yaml` di sebelahnya (otomatis disalin dari `config.yaml` yang
+sudah ada, atau dari `config_sample.yaml` kalau belum ada). Folder
+`dist\VoiceType\` ini bisa dipindah/di-zip ke mana saja — isinya sudah
+lengkap (±400MB karena membundel Whisper offline, ctranslate2, dll).
+
+Setelah itu, cukup double-click `VoiceType.exe` — langsung muncul di
+system tray tanpa jendela console. Buat shortcut ke file ini di Desktop
+atau di `shell:startup` (lihat bagian 5) kalau mau jalan otomatis saat
+Windows start.
 
 ## Catatan performa
 

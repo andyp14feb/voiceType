@@ -15,8 +15,17 @@ groq_api_key: ""
 # terbaca benar oleh Whisper walau language dipaksa "id".
 language: id
 
-# Hotkey global untuk toggle mendengarkan on/off
+# Hotkey global untuk TOGGLE mendengarkan on/off (tekan sekali mulai, tekan lagi berhenti)
 hotkey: "<ctrl>+<alt>+v"
+
+# Mode HOLD / walkie-talkie (opsional, bisa dipakai bersamaan dengan hotkey toggle di atas):
+# TAHAN tombol ini untuk bicara, LEPAS = otomatis berhenti & diketik.
+# Kosongkan (null) untuk mematikan mode ini.
+push_to_talk_key: space
+
+# TAHAN klik mouse ini untuk bicara, LEPAS = otomatis berhenti & diketik.
+# Pilihan: left | right | middle | null (matikan)
+push_to_talk_mouse_button: left
 
 # Device audio input (null = default microphone)
 input_device: null

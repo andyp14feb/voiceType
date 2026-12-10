@@ -8,3 +8,7 @@ __pycache__/
 
 # Whisper model cache (if ever stored locally in-repo)
 .cache/
+
+# PyInstaller build output (regenerate with build.ps1, don't commit ~400MB)
+build/
+dist/
