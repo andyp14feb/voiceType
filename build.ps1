@@ -30,4 +30,14 @@ if (Test-Path config.yaml) {
 }
 Copy-Item config_sample.yaml dist\VoiceType\config_sample.yaml -Force
 
+# Pre-download the whisper_small model into a folder next to the .exe
+# (main.py points HF_HOME there when frozen) so the build works offline
+# right away - whisper_small is also the automatic fallback target, so
+# this must always be available even if the user's chosen engine is groq
+# or whisper_medium.
+Write-Output "Mengunduh model whisper_small ke dist\VoiceType\_models (sekali saja) ..."
+New-Item -ItemType Directory -Force -Path dist\VoiceType\_models | Out-Null
+$env:HF_HOME = (Resolve-Path dist\VoiceType\_models).Path
+venv\Scripts\python.exe -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8'); print('whisper_small model siap di cache.')"
+
 Write-Output "Selesai. Hasil build ada di dist\VoiceType\VoiceType.exe"

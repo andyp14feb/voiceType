@@ -35,6 +35,9 @@ class TrayApp:
             for name, label in ENGINE_LABELS.items()
         ]
 
+        self._is_listening = False
+        self._fallback_engine = None  # set to an engine name while a fallback is active
+
         self._icon = pystray.Icon(
             "VoiceType",
             icon=_make_icon("gray"),
@@ -65,8 +68,29 @@ class TrayApp:
         self._icon.stop()
 
     def set_listening(self, is_listening: bool):
-        self._icon.icon = _make_icon("red" if is_listening else "gray")
-        self._icon.title = "VoiceType - Mendengarkan" if is_listening else "VoiceType - Tidak mendengarkan"
+        self._is_listening = is_listening
+        self._refresh()
+
+    def set_fallback(self, engine_name: str | None):
+        """Call with an engine name while an automatic fallback is active
+        (shows an orange icon + reminder in the tooltip), or None once
+        back on the preferred engine."""
+        self._fallback_engine = engine_name
+        self._refresh()
+
+    def _refresh(self):
+        if self._is_listening:
+            color = "red"
+        elif self._fallback_engine:
+            color = "orange"
+        else:
+            color = "gray"
+        self._icon.icon = _make_icon(color)
+
+        title = "VoiceType - " + ("Mendengarkan" if self._is_listening else "Tidak mendengarkan")
+        if self._fallback_engine:
+            title += f" (fallback: {self._fallback_engine})"
+        self._icon.title = title
 
     def set_status(self, text: str):
         self._icon.title = f"VoiceType - {text}"

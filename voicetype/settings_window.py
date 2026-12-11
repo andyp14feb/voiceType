@@ -80,13 +80,14 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         return var
 
     hotkey_var = _assign_row("Hotkey toggle:", cfg.get("hotkey", "<ctrl>+<alt>+v"), capture_hotkey_combo)
+    undo_hotkey_var = _assign_row("Hotkey undo chunk terakhir:", cfg.get("undo_hotkey", "<ctrl>+<alt>+z"), capture_hotkey_combo)
     hold_key_var = _assign_row("Tahan tombol (hold-to-talk):", cfg.get("push_to_talk_key"), capture_single_key)
     hold_mouse_var = _assign_row("Tahan klik mouse (hold-to-talk):", cfg.get("push_to_talk_mouse_button"), capture_mouse_combo)
 
     note = ttk.Label(
         frame,
         text="Klik \"Assign\" lalu langsung tekan tombol/klik yang diinginkan (tidak perlu diketik).\n"
-             "Hotkey toggle baru berlaku setelah restart app. Hold key/mouse langsung berlaku.",
+             "Semua perubahan di atas langsung aktif tanpa restart app.",
         foreground="gray",
         justify="left",
     )
@@ -209,6 +210,11 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         new_hotkey = hotkey_var.get().strip()
         if new_hotkey and new_hotkey != "(belum di-set)" and new_hotkey != cfg.get("hotkey"):
             changed["hotkey"] = new_hotkey
+
+        new_undo_hotkey = undo_hotkey_var.get().strip()
+        new_undo_hotkey = None if new_undo_hotkey in ("", "(belum di-set)") else new_undo_hotkey
+        if new_undo_hotkey != cfg.get("undo_hotkey"):
+            changed["undo_hotkey"] = new_undo_hotkey
 
         new_hold_key = hold_key_var.get().strip()
         new_hold_key = None if new_hold_key in ("", "(belum di-set)") else new_hold_key

@@ -14,6 +14,14 @@ a chunk to trigger Enter or other keys instead of typing them literally.
 """
 import os
 import sys
+
+if getattr(sys, "frozen", False):
+    # Point huggingface_hub's cache at a folder next to the .exe (pre-
+    # populated by build.ps1 with whisper_small) instead of the user's
+    # profile cache, so the build works offline right out of the box and
+    # stays portable if the dist\VoiceType folder is copied elsewhere.
+    os.environ.setdefault("HF_HOME", os.path.join(os.path.dirname(sys.executable), "_models"))
+
 import threading
 import time
 import tkinter as tk
@@ -24,8 +32,8 @@ from pynput import keyboard, mouse
 from voicetype.config import load_config, update_config_value
 from voicetype.engines import build_engine
 from voicetype.audio import LiveRecorder
-from voicetype.commands import parse
-from voicetype.typer import execute
+from voicetype.commands import parse, split_dangling_prefix, TypeText
+from voicetype.typer import execute, count_typed_chars, undo_chars
 from voicetype.tray import TrayApp
 from voicetype.settings_window import open_settings_window
 
@@ -63,6 +71,10 @@ ENGINE_FALLBACK = {
     "whisper_medium": "whisper_small",
 }
 
+# After an automatic fallback, don't hammer the preferred engine on every
+# single session start - only retry switching back to it this often.
+REVERT_COOLDOWN_SECONDS = 60.0
+
 
 class VoiceTypeApp:
     def __init__(self, cfg: dict):
@@ -73,6 +85,9 @@ class VoiceTypeApp:
         print(f"[VoiceType] Memuat engine: {cfg['engine']} ...")
         self.engine = build_engine(cfg)
         print("[VoiceType] Engine siap.")
+
+        if cfg.get("auto_calibrate_mic", True):
+            self._calibrate_mic()
 
         self.recorder = LiveRecorder(
             device=cfg.get("input_device"),
@@ -94,6 +109,63 @@ class VoiceTypeApp:
 
         self._pressed_mouse_buttons: set = set()
         self._mouse_combo = self._parse_mouse_combo(cfg.get("push_to_talk_mouse_button"))
+
+        # The engine the user actually wants (set on manual tray switch /
+        # settings save). self.cfg["engine"] can temporarily differ from
+        # this while an automatic fallback is active.
+        self._preferred_engine = cfg.get("engine")
+        self._last_revert_attempt = 0.0
+
+        # How many characters/keypresses the last chunk inserted, so the
+        # undo hotkey can remove exactly that much (single-level undo).
+        self._last_chunk_char_count = 0
+
+        # Text held back because it looked like the start of a multi-word
+        # voice command (e.g. "hh") that got cut off by a streaming chunk
+        # boundary right before the rest of the phrase ("enter") was
+        # said - prepended to the next chunk instead of typed literally.
+        self._pending_prefix = ""
+
+    def _calibrate_mic(self):
+        """Records ~1s of ambient silence at startup and, if the mic turns
+        out to be much quieter than the configured vad_threshold (the
+        "mic never triggers detection" failure mode), lowers it to fit.
+
+        Deliberately asymmetric: never auto-RAISES the threshold. A noisy
+        reading just means the room/mic was noisy for that one second
+        (fan, click, transient) - raising the threshold on that basis
+        risks recreating the exact "nothing gets detected" bug this exists
+        to fix, just from the other direction, and a too-low threshold's
+        downside (occasional hallucinated chunk) is already covered by
+        HALLUCINATION_PHRASES/MIN_SPEECH_SECONDS."""
+        try:
+            from voicetype.audio import measure_noise_floor
+            noise_floor = measure_noise_floor(device=self.cfg.get("input_device"), duration=1.0)
+        except Exception as e:
+            print(f"[VoiceType] Kalibrasi mic dilewati (gagal mengakses mic: {e})")
+            return
+
+        current_threshold = self.cfg.get("vad_threshold", 0.002)
+        new_threshold = max(noise_floor * 4.0, 0.0008)
+
+        # Only lower it, and only if it's meaningfully (>2x) lower - small
+        # differences, or a noise floor suggesting a HIGHER threshold,
+        # aren't acted on automatically.
+        if current_threshold > 0 and new_threshold < current_threshold / 2.0:
+            new_min_speech_rms = round(new_threshold * 0.75, 5)
+            print(
+                f"[VoiceType] Kalibrasi mic: noise floor={noise_floor:.5f}, "
+                f"vad_threshold {current_threshold:.5f} -> {new_threshold:.5f}"
+            )
+            self.cfg["vad_threshold"] = new_threshold
+            self.cfg["min_speech_rms"] = new_min_speech_rms
+            try:
+                update_config_value("vad_threshold", new_threshold)
+                update_config_value("min_speech_rms", new_min_speech_rms)
+            except Exception as e:
+                print(f"[VoiceType] Gagal menyimpan hasil kalibrasi: {e}")
+        else:
+            print(f"[VoiceType] Kalibrasi mic: noise floor={noise_floor:.5f}, threshold saat ini sudah cocok.")
 
     @staticmethod
     def _parse_mouse_combo(spec):
@@ -150,10 +222,41 @@ class VoiceTypeApp:
     # ---- shared recording logic ----
 
     def _start_recording(self):
+        self._flush_pending_prefix()
+        self._maybe_revert_to_preferred()
         self.is_recording = True
         self.tray.set_listening(True)
         self.recorder.start()
         print("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
+
+    def _maybe_revert_to_preferred(self):
+        """If we're currently on a fallback engine (not the user's actual
+        preference), try switching back at the start of each new session -
+        but not more often than REVERT_COOLDOWN_SECONDS, so a persistently
+        broken preferred engine doesn't delay every single session start."""
+        if self.cfg.get("engine") == self._preferred_engine:
+            return
+        now = time.monotonic()
+        if now - self._last_revert_attempt < REVERT_COOLDOWN_SECONDS:
+            return
+        self._last_revert_attempt = now
+        threading.Thread(target=self._revert_engine_worker, daemon=True).start()
+
+    def _revert_engine_worker(self):
+        preferred = self._preferred_engine
+        with self._engine_lock:
+            if self.cfg.get("engine") == preferred:
+                return
+            print(f"[VoiceType] Mencoba kembali ke engine pilihan: {preferred} ...")
+            try:
+                new_engine = build_engine({**self.cfg, "engine": preferred})
+            except Exception as e:
+                print(f"[VoiceType] Masih gagal kembali ke {preferred}: {e}")
+                return
+            self.engine = new_engine
+            self.cfg["engine"] = preferred
+            self.tray.set_fallback(None)
+            print(f"[VoiceType] Berhasil kembali ke engine pilihan: {preferred}")
 
     def _stop_and_transcribe(self):
         self.is_recording = False
@@ -173,7 +276,8 @@ class VoiceTypeApp:
         duration = len(audio) / sample_rate if len(audio) else 0.0
         rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
 
-        if rms < MIN_SPEECH_RMS or duration < MIN_SPEECH_SECONDS:
+        min_speech_rms = self.cfg.get("min_speech_rms", MIN_SPEECH_RMS)
+        if rms < min_speech_rms or duration < MIN_SPEECH_SECONDS:
             print(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
             return
 
@@ -201,8 +305,38 @@ class VoiceTypeApp:
             return
 
         print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
-        tokens = parse(text, self.cfg.get("voice_commands", {}))
+
+        if self._pending_prefix:
+            text = f"{self._pending_prefix} {text}"
+            self._pending_prefix = ""
+
+        voice_commands = self.cfg.get("voice_commands", {})
+        text, dangling_prefix = split_dangling_prefix(text, voice_commands)
+        self._pending_prefix = dangling_prefix
+
+        tokens = parse(text, voice_commands)
         execute(tokens)
+        self._last_chunk_char_count = count_typed_chars(tokens)
+
+    def _flush_pending_prefix(self):
+        """Called when a session ends: any text that was held back waiting
+        for the rest of a multi-word command (and never got it) is just
+        normal text after all - type it out."""
+        if not self._pending_prefix:
+            return
+        tokens = [TypeText(self._pending_prefix + " ")]
+        execute(tokens)
+        self._last_chunk_char_count = count_typed_chars(tokens)
+        self._pending_prefix = ""
+
+    def undo_last_chunk(self):
+        count = self._last_chunk_char_count
+        if count <= 0:
+            print("[VoiceType] Tidak ada chunk terakhir untuk di-undo.")
+            return
+        self._last_chunk_char_count = 0
+        print(f"[VoiceType] Undo chunk terakhir ({count} karakter).")
+        undo_chars(count)
 
     def _fallback_engine_once(self) -> bool:
         """Called right after a transcribe() failure. Switches to the
@@ -232,7 +366,7 @@ class VoiceTypeApp:
             self.engine = new_engine
             self.cfg["engine"] = fallback
             print(f"[VoiceType] Engine aktif (fallback): {fallback}")
-            self.tray.set_status("Tidak mendengarkan")
+            self.tray.set_fallback(fallback)
             return True
 
     def _quit(self):
@@ -247,6 +381,10 @@ class VoiceTypeApp:
     # ---- engine switching (tray submenu) ----
 
     def switch_engine(self, name: str):
+        # A manual switch is the user stating their preference - stop
+        # treating any current fallback as temporary.
+        self._preferred_engine = name
+        self.tray.set_fallback(None)
         if name == self.cfg.get("engine"):
             return
         threading.Thread(target=self._switch_engine_worker, args=(name,), daemon=True).start()
@@ -303,8 +441,8 @@ class VoiceTypeApp:
         if "push_to_talk_mouse_button" in changed:
             self._mouse_combo = self._parse_mouse_combo(changed["push_to_talk_mouse_button"])
 
-        if "hotkey" in changed:
-            self._rebind_hotkey(changed["hotkey"])
+        if "hotkey" in changed or "undo_hotkey" in changed:
+            self._rebind_hotkey()
 
         if "groq_api_key" in changed or "language" in changed:
             # Rebuild the current engine with the new key/language.
@@ -312,12 +450,24 @@ class VoiceTypeApp:
                 target=self._switch_engine_worker, args=(self.cfg["engine"],), daemon=True
             ).start()
 
-    def _rebind_hotkey(self, new_hotkey: str):
+    def _rebind_hotkey(self, new_hotkey: str = None):
+        """Rebuilds the global hotkey listener for both the toggle hotkey
+        and the undo hotkey. Pass new_hotkey to change the toggle hotkey;
+        omit it to just re-register with whatever's currently in cfg."""
+        if new_hotkey:
+            self.cfg["hotkey"] = new_hotkey
+
         if self._hotkey_listener is not None:
             self._hotkey_listener.stop()
-        self._hotkey_listener = keyboard.GlobalHotKeys({new_hotkey: self.toggle_listening})
+
+        bindings = {self.cfg.get("hotkey", "<ctrl>+<alt>+v"): self.toggle_listening}
+        undo_hotkey = self.cfg.get("undo_hotkey")
+        if undo_hotkey:
+            bindings[undo_hotkey] = self.undo_last_chunk
+
+        self._hotkey_listener = keyboard.GlobalHotKeys(bindings)
         self._hotkey_listener.start()
-        print(f"[VoiceType] Hotkey toggle baru: {new_hotkey}")
+        print(f"[VoiceType] Hotkey toggle: {self.cfg.get('hotkey')}" + (f" | Undo: {undo_hotkey}" if undo_hotkey else ""))
 
     def run(self):
         self.tray.run_in_background()
@@ -325,8 +475,11 @@ class VoiceTypeApp:
         hotkey_str = self.cfg.get("hotkey", "<ctrl>+<alt>+v")
         hold_key = self.cfg.get("push_to_talk_key")
         hold_button = self.cfg.get("push_to_talk_mouse_button")
+        undo_hotkey = self.cfg.get("undo_hotkey")
 
         print(f"[VoiceType] Siap. Tekan {hotkey_str} untuk toggle mulai/berhenti & ketik.")
+        if undo_hotkey:
+            print(f"[VoiceType] Tekan {undo_hotkey} untuk undo (hapus) chunk terakhir yang diketik.")
         if hold_key:
             print(f"[VoiceType] Atau TAHAN tombol '{hold_key}' untuk bicara (lepas = selesai).")
         if hold_button:
@@ -344,7 +497,7 @@ class VoiceTypeApp:
         )
         hold_listener.start()
 
-        self._rebind_hotkey(hotkey_str)
+        self._rebind_hotkey()
 
         # Tk must live on the main thread. This mainloop() call blocks here
         # for the lifetime of the app (same role threading.Event().wait()

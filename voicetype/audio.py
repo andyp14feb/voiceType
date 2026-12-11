@@ -15,6 +15,31 @@ SAMPLE_RATE = 16000
 BLOCK_SIZE = 1024  # ~64ms blocks at 16kHz
 
 
+def measure_noise_floor(device=None, duration: float = 1.0) -> float:
+    """Records `duration` seconds of ambient (silent) audio and returns a
+    robust (median-of-blocks) RMS estimate - used to auto-calibrate
+    vad_threshold to the actual mic's gain instead of a one-size-fits-all
+    default. Median (not mean/overall RMS) so a single loud transient -
+    e.g. the stream-startup "pop" some drivers produce, or a stray click -
+    doesn't skew the whole estimate upward."""
+    frames = int(SAMPLE_RATE * duration)
+    recording = sd.rec(frames, samplerate=SAMPLE_RATE, channels=1, dtype="float32", device=device)
+    sd.wait()
+    audio = recording[:, 0]
+
+    # Drop the first ~150ms: some drivers emit a loud startup pop there.
+    skip = int(SAMPLE_RATE * 0.15)
+    audio = audio[skip:] if len(audio) > skip else audio
+    if len(audio) < BLOCK_SIZE:
+        return 0.0
+
+    block_rms = [
+        float(np.sqrt(np.mean(audio[i:i + BLOCK_SIZE] ** 2)))
+        for i in range(0, len(audio) - BLOCK_SIZE, BLOCK_SIZE)
+    ]
+    return float(np.median(block_rms)) if block_rms else 0.0
+
+
 class LiveRecorder:
     def __init__(
         self,

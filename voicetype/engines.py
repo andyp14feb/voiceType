@@ -1,5 +1,6 @@
 """Transcription engines: local Whisper (small/medium) or Groq cloud Whisper API."""
 import io
+import time
 import wave
 import numpy as np
 
@@ -38,24 +39,45 @@ class GroqCloudEngine:
         self.api_key = api_key
         self.language = language
 
+    # A transient failure (connection drop, timeout, 429/5xx) is retried a
+    # couple of times with a short backoff before giving up - most of
+    # these are a brief network blip, not a reason to fall back to a
+    # local engine for the rest of the session.
+    MAX_RETRIES = 2
+    RETRY_DELAY_SECONDS = 1.0
+
     def transcribe(self, audio: np.ndarray, sample_rate: int) -> str:
         import requests
 
         wav_bytes = _float_audio_to_wav_bytes(audio, sample_rate)
-        files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
         data = {"model": "whisper-large-v3-turbo"}
         if self.language:
             data["language"] = self.language
 
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            files=files,
-            data=data,
-            timeout=30,
-        )
-        resp.raise_for_status()
-        return resp.json().get("text", "").strip()
+        last_error = None
+        for attempt in range(self.MAX_RETRIES + 1):
+            try:
+                files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
+                resp = requests.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    files=files,
+                    data=data,
+                    timeout=30,
+                )
+                resp.raise_for_status()
+                return resp.json().get("text", "").strip()
+            except (requests.ConnectionError, requests.Timeout) as e:
+                last_error = e
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code in (401, 403):
+                    raise  # not transient - propagate immediately, no retry
+                last_error = e
+
+            if attempt < self.MAX_RETRIES:
+                time.sleep(self.RETRY_DELAY_SECONDS)
+
+        raise last_error
 
 
 def _float_audio_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:

@@ -26,13 +26,16 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("groq_api_key", "")
     cfg.setdefault("language", "id")
     cfg.setdefault("hotkey", "<ctrl>+<alt>+v")
+    cfg.setdefault("undo_hotkey", "<ctrl>+<alt>+z")
     cfg.setdefault("push_to_talk_key", None)
     cfg.setdefault("push_to_talk_mouse_button", None)
     cfg.setdefault("input_device", None)
     cfg.setdefault("voice_commands", {})
     cfg.setdefault("vad_threshold", 0.002)
+    cfg.setdefault("min_speech_rms", 0.0015)
     cfg.setdefault("chunk_silence_timeout", 0.5)
     cfg.setdefault("chunk_max_seconds", 8.0)
+    cfg.setdefault("auto_calibrate_mic", True)
     return cfg
 
 

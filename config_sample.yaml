@@ -18,6 +18,9 @@ language: id
 # Hotkey global untuk TOGGLE mendengarkan on/off (tekan sekali mulai, tekan lagi berhenti)
 hotkey: "<ctrl>+<alt>+v"
 
+# Hotkey untuk UNDO (hapus) chunk terakhir yang diketik. Kosongkan (null) untuk mematikan.
+undo_hotkey: "<ctrl>+<alt>+z"
+
 # Mode HOLD / walkie-talkie (opsional, bisa dipakai bersamaan dengan hotkey toggle di atas):
 # TAHAN tombol ini untuk bicara, LEPAS = otomatis berhenti & diketik.
 # Kosongkan (null) untuk mematikan mode ini.
