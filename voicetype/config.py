@@ -39,6 +39,8 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("auto_calibrate_mic", True)
     cfg.setdefault("show_gain_window", True)
     cfg.setdefault("convert_number_words", True)
+    cfg.setdefault("remove_stutter_words", True)
+    cfg.setdefault("newline_between_sessions", True)
     cfg.setdefault("log_transcripts", True)
     cfg.setdefault("idle_timeout_seconds", 60.0)
     return cfg

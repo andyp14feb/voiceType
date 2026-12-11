@@ -32,7 +32,7 @@ from pynput import keyboard, mouse
 from voicetype.config import load_config, update_config_value
 from voicetype.engines import build_engine
 from voicetype.audio import LiveRecorder
-from voicetype.commands import parse, split_dangling_prefix, TypeText
+from voicetype.commands import parse, split_dangling_prefix, TypeText, PressKey
 from voicetype.dictation import remove_stutter, apply_capitalization
 from voicetype.numbers_id import convert_number_words
 from voicetype.transcript_log import log_transcript
@@ -143,6 +143,11 @@ class VoiceTypeApp:
         self._capitalize_next = True
         self._active_mode = None  # "toggle", "hold", or "mouse" - which control started the current/last session
 
+        # Whether a recording session has already happened since the app
+        # started - used to skip the auto-newline before the very first
+        # session (nothing to separate from yet).
+        self._had_previous_session = False
+
         # Raw audio of the last processed chunk, kept so it can be
         # re-transcribed with a different engine for comparison (tray ->
         # "Bandingkan chunk terakhir...") without having to speak again.
@@ -249,6 +254,9 @@ class VoiceTypeApp:
     def _start_recording(self):
         self._flush_pending_prefix()
         self._maybe_revert_to_preferred()
+        if self._had_previous_session and self.cfg.get("newline_between_sessions", True):
+            execute([PressKey("enter")])
+        self._had_previous_session = True
         self._capitalize_next = True
         self.is_recording = True
         self.tray.set_listening(True)
@@ -374,7 +382,8 @@ class VoiceTypeApp:
         if self.cfg.get("log_transcripts", True):
             log_transcript(text, self.cfg.get("engine", "?"), duration, elapsed)
 
-        text = remove_stutter(text)
+        if self.cfg.get("remove_stutter_words", True):
+            text = remove_stutter(text)
 
         if self._pending_prefix:
             text = f"{self._pending_prefix} {text}"

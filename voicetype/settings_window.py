@@ -107,6 +107,32 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
+    # ---- Dictation cleanup toggles ----
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    newline_var = tk.BooleanVar(value=cfg.get("newline_between_sessions", True))
+    ttk.Checkbutton(
+        frame, text="Enter otomatis tiap mulai bicara baru (push-to-talk/hotkey)",
+        variable=newline_var,
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
+    stutter_var = tk.BooleanVar(value=cfg.get("remove_stutter_words", True))
+    ttk.Checkbutton(
+        frame, text="Hapus kata yang terucap gagap/berulang (\"saya saya\" -> \"saya\")",
+        variable=stutter_var,
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
+    numbers_var = tk.BooleanVar(value=cfg.get("convert_number_words", True))
+    ttk.Checkbutton(
+        frame, text="Konversi angka yang diucapkan jadi digit (\"dua ribu\" -> \"2000\")",
+        variable=numbers_var,
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
     # ---- Voice commands editor (kata kode suara -> aksi) ----
 
     commands = dict(cfg.get("voice_commands", {}))
@@ -242,6 +268,18 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         new_hold_mouse = None if new_hold_mouse in ("", "(belum di-set)") else new_hold_mouse
         if new_hold_mouse != cfg.get("push_to_talk_mouse_button"):
             changed["push_to_talk_mouse_button"] = new_hold_mouse
+
+        new_newline = newline_var.get()
+        if new_newline != cfg.get("newline_between_sessions", True):
+            changed["newline_between_sessions"] = new_newline
+
+        new_stutter = stutter_var.get()
+        if new_stutter != cfg.get("remove_stutter_words", True):
+            changed["remove_stutter_words"] = new_stutter
+
+        new_numbers = numbers_var.get()
+        if new_numbers != cfg.get("convert_number_words", True):
+            changed["convert_number_words"] = new_numbers
 
         if commands != cfg.get("voice_commands", {}):
             changed["voice_commands"] = dict(commands)

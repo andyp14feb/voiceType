@@ -16,9 +16,10 @@ atau di `config.yaml`.
 
 Aplikasi ini lahir dari kebutuhan pribadi. Diskusi panjang dengan AI
 biasanya ditemani fitur voice mode di ChatGPT, Claude, atau Gemini — tapi
-fitur itu umumnya hanya tersedia di web/app interface. Di Linux yang
-hanya memakai CLI tanpa antarmuka web, cara mengaktifkan mode suara
-belum ditemukan, sehingga opsi ini praktis tidak tersedia.
+fitur itu umumnya hanya tersedia di web/app interface. Saat mengakses
+Linux lewat remote SSH, aplikasi terminal yang dipakai tidak punya
+dukungan native untuk input suara, sehingga opsi voice mode itu praktis
+tidak tersedia di sana.
 
 Kebutuhan lainnya: saat harus menuliskan instruksi yang cukup panjang ke
 AI — baik lewat Notepad, Notepad++, maupun di dalam VS Code — mengetik
@@ -195,17 +196,24 @@ sebagai satu kata kode).
 
 ### 4. Fitur dikte otomatis
 
-Beberapa pembersihan diterapkan otomatis sebelum teks diketik (bisa
-dimatikan lewat `config.yaml`):
+Beberapa pembersihan diterapkan otomatis sebelum teks diketik. Semuanya
+bisa diatur dari jendela **Settings** (tray -> Settings), tidak perlu
+edit `config.yaml` manual:
 
+- **Enter otomatis tiap mulai bicara baru** — setiap kali kamu mulai
+  sesi bicara baru (tekan hotkey lagi, atau tahan push-to-talk lagi),
+  VoiceType menekan Enter dulu sebelum mengetik, supaya tiap sesi jadi
+  baris baru. Matikan kalau mau sesi-sesi berikutnya menyambung di baris
+  yang sama (`newline_between_sessions: false`).
 - **Auto-kapitalisasi** — huruf pertama tiap kalimat baru (setelah titik,
-  tanda seru, tanda tanya, atau Enter) otomatis besar.
+  tanda seru, tanda tanya, atau Enter) otomatis besar. Selalu aktif,
+  tidak ada opsi untuk mematikannya.
 - **Hapus kata gagap** — kata yang tidak sengaja terucap 2x berturut-turut
-  ("saya saya mau") otomatis jadi satu ("saya mau").
+  ("saya saya mau") otomatis jadi satu ("saya mau"). Matikan lewat
+  `remove_stutter_words: false`.
 - **Konversi angka** — angka yang diucapkan jadi digit, termasuk format
   rupiah: *"dua ribu dua puluh lima"* → `2025`, *"lima ribu rupiah"* →
-  `Rp5.000`. Matikan dengan `convert_number_words: false` di
-  `config.yaml` kalau tidak diinginkan.
+  `Rp5.000`. Matikan lewat `convert_number_words: false`.
 
 ### 5. Floating window indikator mic
 
