@@ -37,6 +37,7 @@ from voicetype.dictation import remove_stutter, apply_capitalization
 from voicetype.numbers_id import convert_number_words
 from voicetype.transcript_log import log_transcript
 from voicetype import stats
+from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
 from voicetype.tray import TrayApp
 from voicetype.settings_window import open_settings_window
@@ -73,6 +74,7 @@ HALLUCINATION_PHRASES = {
 # whisper_small has no further fallback - it's the safety net.
 ENGINE_FALLBACK = {
     "groq": "whisper_small",
+    "openai": "whisper_small",
     "whisper_medium": "whisper_small",
 }
 
@@ -106,6 +108,8 @@ class VoiceTypeApp:
             get_current_engine=lambda: self.cfg.get("engine"),
             on_open_settings=self.open_settings,
             on_show_stats=self.show_stats,
+            on_show_about=self.show_about,
+            on_compare_last_chunk=self.compare_last_chunk,
         )
         self._quitting = False
         self._engine_lock = threading.Lock()
@@ -138,6 +142,13 @@ class VoiceTypeApp:
         # or Enter; threaded across chunks of the same session.
         self._capitalize_next = True
         self._active_mode = None  # "toggle", "hold", or "mouse" - which control started the current/last session
+
+        # Raw audio of the last processed chunk, kept so it can be
+        # re-transcribed with a different engine for comparison (tray ->
+        # "Bandingkan chunk terakhir...") without having to speak again.
+        self._last_chunk_audio = None
+        self._last_chunk_sample_rate = 16000
+        self._last_chunk_text = ""
 
     def _calibrate_mic(self):
         """Records ~1s of ambient silence at startup and, if the mic turns
@@ -332,6 +343,9 @@ class VoiceTypeApp:
             print(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
             return
 
+        self._last_chunk_audio = audio.copy()
+        self._last_chunk_sample_rate = sample_rate
+
         t0 = time.monotonic()
         try:
             text = self.engine.transcribe(audio, sample_rate)
@@ -356,6 +370,7 @@ class VoiceTypeApp:
             return
 
         print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+        self._last_chunk_text = text
         if self.cfg.get("log_transcripts", True):
             log_transcript(text, self.cfg.get("engine", "?"), duration, elapsed)
 
@@ -489,6 +504,57 @@ class VoiceTypeApp:
         from tkinter import messagebox
         messagebox.showinfo("VoiceType - Statistik", stats.get_today_summary())
 
+    def compare_last_chunk(self):
+        if self._tk_root is None:
+            return
+        self._tk_root.after(0, self._compare_last_chunk_worker)
+
+    def _compare_last_chunk_worker(self):
+        if self._last_chunk_audio is None:
+            from tkinter import messagebox
+            messagebox.showinfo("VoiceType - Bandingkan", "Belum ada chunk yang diproses di sesi ini.")
+            return
+        threading.Thread(target=self._compare_last_chunk_thread, daemon=True).start()
+
+    def _compare_last_chunk_thread(self):
+        current = self.cfg.get("engine")
+        candidates = ["groq", "openai", "whisper_small", "whisper_medium"]
+        other = None
+        for name in candidates:
+            if name == current:
+                continue
+            if name == "groq" and not self.cfg.get("groq_api_key"):
+                continue
+            if name == "openai" and not self.cfg.get("openai_api_key"):
+                continue
+            other = name
+            break
+
+        if other is None:
+            text = "Tidak ada engine lain yang siap dipakai untuk dibandingkan (isi API key dulu di Settings)."
+        else:
+            try:
+                compare_engine = build_engine({**self.cfg, "engine": other})
+                other_text = compare_engine.transcribe(self._last_chunk_audio, self._last_chunk_sample_rate)
+                text = f"Engine saat ini ({current}):\n{self._last_chunk_text}\n\nEngine {other}:\n{other_text}"
+            except Exception as e:
+                text = f"Gagal transcribe dengan engine {other}: {e}"
+
+        self._tk_root.after(0, lambda: self._show_compare_result(text))
+
+    def _show_compare_result(self, text: str):
+        from tkinter import messagebox
+        messagebox.showinfo("VoiceType - Bandingkan chunk terakhir", text)
+
+    def show_about(self):
+        if self._tk_root is None:
+            return
+        self._tk_root.after(0, self._show_about_messagebox)
+
+    def _show_about_messagebox(self):
+        from tkinter import messagebox
+        messagebox.showinfo("VoiceType - Tentang", get_about_text())
+
     def open_settings(self):
         if self._settings_open or self._tk_root is None:
             return
@@ -516,7 +582,7 @@ class VoiceTypeApp:
         if "hotkey" in changed or "undo_hotkey" in changed:
             self._rebind_hotkey()
 
-        if "groq_api_key" in changed or "language" in changed:
+        if "groq_api_key" in changed or "openai_api_key" in changed or "language" in changed:
             # Rebuild the current engine with the new key/language.
             threading.Thread(
                 target=self._switch_engine_worker, args=(self.cfg["engine"],), daemon=True

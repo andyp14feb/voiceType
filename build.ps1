@@ -35,6 +35,8 @@ if (Test-Path config.yaml) {
 }
 Copy-Item config_sample.yaml dist\VoiceType\config_sample.yaml -Force
 
+Get-Date -Format "yyyy-MM-dd HH:mm" | Out-File -FilePath dist\VoiceType\build_info.txt -Encoding utf8 -NoNewline
+
 # Pre-download the whisper_small model into a folder next to the .exe
 # (main.py points HF_HOME there when frozen) so the build works offline
 # right away - whisper_small is also the automatic fallback target, so

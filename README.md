@@ -104,6 +104,7 @@ Ada 3 pilihan, bisa diganti kapan saja lewat tray menu (klik kanan ikon →
 | `whisper_small`  | Offline (PC) | Sedang             | Gratis, download model ±150MB sekali |
 | `whisper_medium` | Offline (PC) | Lebih akurat, berat | Gratis, ±1.5GB, **butuh RAM besar** — hindari kalau RAM free < 4GB |
 | `groq`           | Cloud        | **Paling cepat & akurat** | Gratis (ada limit harian), butuh internet + API key |
+| `openai`         | Cloud        | Cepat & akurat | Berbayar (tidak ada free tier), butuh internet + API key |
 
 **Rekomendasi:** pakai `groq` kalau ada internet — jauh lebih cepat dan
 lebih akurat untuk Bahasa Indonesia dibanding model offline di PC biasa.
@@ -114,6 +115,10 @@ Cara dapat API key Groq (gratis):
    console.groq.com/keys di browser.
 3. Login/daftar gratis, buat key baru, copy.
 4. Paste ke field **Groq API key** di Settings, klik **Save**.
+
+Engine `openai` dipakai lewat field **OpenAI API key** di Settings yang
+sama (ambil di platform.openai.com/api-keys) — berguna sebagai
+pembanding kualitas atau kalau Groq sedang bermasalah.
 
 ---
 
@@ -221,6 +226,24 @@ hasil transkripsi. Matikan dengan `show_gain_window: false`.
 - Mic dikalibrasi otomatis saat startup (hanya menurunkan `vad_threshold`
   kalau mic ternyata lebih pelan dari setting — tidak pernah menaikkan,
   supaya deteksi suara tidak pernah berhenti total karena auto-kalibrasi).
+
+### 9. Bandingkan chunk & cek versi
+
+- Klik kanan ikon tray → **Bandingkan chunk terakhir...** — mengulang
+  transkripsi chunk suara terakhir dengan engine lain (misal `groq` vs
+  `openai`) dan menampilkan hasilnya berdampingan, tanpa perlu bicara
+  ulang. Berguna untuk menilai kualitas engine mana yang lebih cocok.
+- Klik kanan ikon tray → **Tentang...** — menampilkan versi app dan
+  tanggal build (hasil `.\build.ps1`); kalau jalan dari source langsung,
+  tampil "development build".
+
+### 10. Export/import Settings
+
+Di Settings, tombol **Export Settings...** / **Import Settings...**
+menyalin seluruh `config.yaml` (termasuk API key dan daftar kata kode
+suara) ke/dari file lain — berguna untuk backup atau pindah ke komputer
+baru. Setelah import, restart VoiceType agar semua pengaturan terpakai.
+File export berisi API key kamu — simpan dan bagikan dengan hati-hati.
 
 ---
 

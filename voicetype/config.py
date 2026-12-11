@@ -24,6 +24,7 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
 
     cfg.setdefault("engine", "whisper_small")
     cfg.setdefault("groq_api_key", "")
+    cfg.setdefault("openai_api_key", "")
     cfg.setdefault("language", "id")
     cfg.setdefault("hotkey", "<ctrl>+<alt>+v")
     cfg.setdefault("undo_hotkey", "<ctrl>+<alt>+z")

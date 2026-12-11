@@ -4,14 +4,16 @@ Runs as a Toplevel on the app's single persistent Tk root (see main.py) -
 Tkinter is not thread-safe, so this must only ever be built/touched from
 the thread running that root's mainloop.
 """
+import shutil
 import tkinter as tk
 import webbrowser
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
-from .config import update_config_value, update_voice_commands
+from .config import update_config_value, update_voice_commands, DEFAULT_CONFIG_PATH
 from .key_capture import capture_hotkey_combo, capture_single_key, capture_mouse_combo
 
 GROQ_API_KEY_URL = "https://console.groq.com/keys"
+OPENAI_API_KEY_URL = "https://platform.openai.com/api-keys"
 
 _LANGUAGE_OPTIONS = {
     "Indonesia (id)": "id",
@@ -46,6 +48,17 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ttk.Button(
         groq_cell, text="Get my API key",
         command=lambda: webbrowser.open(GROQ_API_KEY_URL),
+    ).pack(side="left", padx=(6, 0))
+    row += 1
+
+    ttk.Label(frame, text="OpenAI API key:").grid(row=row, column=0, sticky="w", **pad)
+    openai_cell = ttk.Frame(frame)
+    openai_cell.grid(row=row, column=1, sticky="w", **pad)
+    openai_key_var = tk.StringVar(value=cfg.get("openai_api_key", ""))
+    ttk.Entry(openai_cell, textvariable=openai_key_var, width=22, show="*").pack(side="left")
+    ttk.Button(
+        openai_cell, text="Get my API key",
+        command=lambda: webbrowser.open(OPENAI_API_KEY_URL),
     ).pack(side="left", padx=(6, 0))
     row += 1
 
@@ -203,6 +216,10 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if new_groq_key != (cfg.get("groq_api_key") or ""):
             changed["groq_api_key"] = new_groq_key
 
+        new_openai_key = openai_key_var.get().strip()
+        if new_openai_key != (cfg.get("openai_api_key") or ""):
+            changed["openai_api_key"] = new_openai_key
+
         new_lang = _LANGUAGE_OPTIONS[lang_var.get()]
         if new_lang != cfg.get("language"):
             changed["language"] = new_lang
@@ -245,6 +262,49 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
 
     ttk.Button(button_frame, text="Simpan", command=on_save).pack(side="left", padx=5)
     ttk.Button(button_frame, text="Batal", command=top.destroy).pack(side="left", padx=5)
+
+    def on_export():
+        dest = filedialog.asksaveasfilename(
+            parent=top, title="Export config",
+            defaultextension=".yaml", initialfile="voicetype_config_backup.yaml",
+            filetypes=[("YAML", "*.yaml"), ("Semua file", "*.*")],
+        )
+        if not dest:
+            return
+        try:
+            shutil.copy(DEFAULT_CONFIG_PATH, dest)
+            messagebox.showinfo(
+                "VoiceType", f"Config diexport ke {dest}.\n\nFile ini berisi API key kamu - simpan dengan aman.",
+                parent=top,
+            )
+        except OSError as e:
+            messagebox.showerror("VoiceType", f"Gagal export: {e}", parent=top)
+
+    def on_import():
+        src = filedialog.askopenfilename(
+            parent=top, title="Import config",
+            filetypes=[("YAML", "*.yaml"), ("Semua file", "*.*")],
+        )
+        if not src:
+            return
+        if not messagebox.askyesno(
+            "VoiceType",
+            "Ini akan menimpa config.yaml saat ini. Lanjutkan?\n\n"
+            "Aplikasi perlu di-restart setelah ini agar semua pengaturan terpakai.",
+            parent=top,
+        ):
+            return
+        try:
+            shutil.copy(src, DEFAULT_CONFIG_PATH)
+            messagebox.showinfo("VoiceType", "Config diimport. Silakan restart VoiceType.", parent=top)
+            top.destroy()
+        except OSError as e:
+            messagebox.showerror("VoiceType", f"Gagal import: {e}", parent=top)
+
+    io_frame = ttk.Frame(frame)
+    io_frame.grid(row=row + 1, column=0, columnspan=2, pady=(0, 10))
+    ttk.Button(io_frame, text="Export Settings...", command=on_export).pack(side="left", padx=5)
+    ttk.Button(io_frame, text="Import Settings...", command=on_import).pack(side="left", padx=5)
 
     top.lift()
     top.focus_force()

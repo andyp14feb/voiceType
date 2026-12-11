@@ -30,14 +30,10 @@ class WhisperLocalEngine:
             return ""
 
 
-class GroqCloudEngine:
-    """Free-tier cloud Whisper API from Groq. Needs internet + API key."""
-
-    def __init__(self, api_key: str, language: str | None = None):
-        if not api_key:
-            raise ValueError("groq_api_key kosong di config.yaml — ambil gratis di https://console.groq.com")
-        self.api_key = api_key
-        self.language = language
+class _OpenAICompatibleEngine:
+    """Base for any cloud transcription API that mirrors OpenAI's
+    /audio/transcriptions endpoint shape (Groq and OpenAI itself both
+    do) - only the URL, model name, and API key differ between them."""
 
     # A transient failure (connection drop, timeout, 429/5xx) is retried a
     # couple of times with a short backoff before giving up - most of
@@ -46,11 +42,19 @@ class GroqCloudEngine:
     MAX_RETRIES = 2
     RETRY_DELAY_SECONDS = 1.0
 
+    def __init__(self, api_key: str, api_url: str, model: str, language: str | None, provider_label: str, key_hint: str):
+        if not api_key:
+            raise ValueError(f"{provider_label} API key kosong di config.yaml — {key_hint}")
+        self.api_key = api_key
+        self.api_url = api_url
+        self.model = model
+        self.language = language
+
     def transcribe(self, audio: np.ndarray, sample_rate: int) -> str:
         import requests
 
         wav_bytes = _float_audio_to_wav_bytes(audio, sample_rate)
-        data = {"model": "whisper-large-v3-turbo"}
+        data = {"model": self.model}
         if self.language:
             data["language"] = self.language
 
@@ -59,7 +63,7 @@ class GroqCloudEngine:
             try:
                 files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
                 resp = requests.post(
-                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    self.api_url,
                     headers={"Authorization": f"Bearer {self.api_key}"},
                     files=files,
                     data=data,
@@ -78,6 +82,34 @@ class GroqCloudEngine:
                 time.sleep(self.RETRY_DELAY_SECONDS)
 
         raise last_error
+
+
+class GroqCloudEngine(_OpenAICompatibleEngine):
+    """Free-tier cloud Whisper API from Groq. Needs internet + API key."""
+
+    def __init__(self, api_key: str, language: str | None = None):
+        super().__init__(
+            api_key,
+            api_url="https://api.groq.com/openai/v1/audio/transcriptions",
+            model="whisper-large-v3-turbo",
+            language=language,
+            provider_label="Groq",
+            key_hint="ambil gratis di https://console.groq.com",
+        )
+
+
+class OpenAIWhisperEngine(_OpenAICompatibleEngine):
+    """OpenAI's own Whisper API. Needs internet + API key (paid, no free tier)."""
+
+    def __init__(self, api_key: str, language: str | None = None):
+        super().__init__(
+            api_key,
+            api_url="https://api.openai.com/v1/audio/transcriptions",
+            model="whisper-1",
+            language=language,
+            provider_label="OpenAI",
+            key_hint="buat di https://platform.openai.com/api-keys",
+        )
 
 
 def _float_audio_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
@@ -101,5 +133,9 @@ def build_engine(cfg: dict):
         return WhisperLocalEngine(model_size="medium", language=language)
     if engine_name == "groq":
         return GroqCloudEngine(api_key=cfg.get("groq_api_key", ""), language=language)
+    if engine_name == "openai":
+        return OpenAIWhisperEngine(api_key=cfg.get("openai_api_key", ""), language=language)
 
-    raise ValueError(f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | groq")
+    raise ValueError(
+        f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | groq | openai"
+    )
