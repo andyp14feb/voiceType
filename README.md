@@ -1,14 +1,36 @@
 # VoiceType
 
-Pengganti keyboard berbasis suara. Jalan di tray (tidak ada window yang
-mengganggu), tekan hotkey untuk mulai/berhenti mendengarkan, dan apa yang kamu
-ucapkan langsung diketik ke aplikasi yang sedang aktif (Notepad, Word,
-browser, dll).
+Pengganti keyboard berbasis suara untuk Windows. Jalan di system tray (tidak
+ada window yang mengganggu), tekan hotkey atau tahan tombol untuk mulai
+bicara, dan apa yang kamu ucapkan langsung diketik ke aplikasi yang sedang
+aktif (Notepad, Word, browser, chat, dll) — teks muncul bertahap sambil kamu
+masih bicara, tidak perlu menunggu sampai selesai.
 
-Ucapkan **"EO"** untuk menekan Enter / ganti baris. Kata kode lain bisa
-diatur di `config.yaml` (lihat bagian `voice_commands`).
+Ucapkan **"EO"** di mana saja dalam kalimat untuk menekan Enter / ganti
+baris. Kata kode lain (titik, koma, dll) bisa diatur lewat Settings atau di
+`config.yaml`.
 
-## 1. Install
+---
+
+## A. Cara Install
+
+### Opsi 1 — Pakai `.exe` jadi (paling mudah, rekomendasi)
+
+Kalau kamu sudah punya folder hasil build (`dist\VoiceType\`) atau menerima
+folder itu dari orang lain:
+
+1. Pastikan folder `dist\VoiceType\` berisi `VoiceType.exe` **dan**
+   `config.yaml` di sebelahnya.
+2. Edit `config.yaml` dengan Notepad, isi `groq_api_key` kalau mau pakai
+   engine cloud (lihat bagian B).
+3. Double-click `VoiceType.exe`. Tidak ada window yang muncul — cek system
+   tray (pojok kanan bawah, dekat jam) untuk ikon mic VoiceType.
+4. (Opsional) Supaya jalan otomatis setiap kali Windows start: buat
+   shortcut ke `VoiceType.exe`, lalu letakkan shortcut itu di folder
+   Startup. Cara cepat: tekan `Win+R`, ketik `shell:startup`, Enter — lalu
+   paste shortcut-nya di situ.
+
+### Opsi 2 — Jalankan dari source code (untuk development / edit kode)
 
 ```powershell
 cd D:\__KALICODE\voiceType
@@ -18,109 +40,146 @@ pip install -r requirements.txt
 copy config_sample.yaml config.yaml
 ```
 
-`config.yaml` berisi API key kamu dan tidak di-commit ke git (sudah ada di
-`.gitignore`). Edit `config.yaml`, bukan `config_sample.yaml`.
+`config.yaml` berisi API key kamu dan **tidak** ikut di-commit ke git
+(sudah masuk `.gitignore`). Selalu edit `config.yaml`, bukan
+`config_sample.yaml`.
 
-Catatan:
-- Pertama kali pakai `whisper_small` atau `whisper_medium`, model akan
-  otomatis di-download (±150MB untuk small, ±1.5GB untuk medium) dan
-  disimpan di cache lokal — hanya sekali.
-- Kalau mau pakai engine `groq` (cloud, butuh internet): daftar gratis di
-  https://console.groq.com, buat API key, isi ke `config.yaml` di
-  `groq_api_key`.
-
-## 2. Pilih engine
-
-Edit `config.yaml`, ganti baris `engine:` menjadi salah satu:
-
-| Nilai            | Keterangan                                              |
-|------------------|-----------------------------------------------------------|
-| `whisper_small`  | Offline, gratis, ringan. Rekomendasi untuk PC biasa.       |
-| `whisper_medium` | Offline, gratis, lebih akurat tapi lebih berat (RAM/CPU).  |
-| `groq`           | Cloud, gratis (ada limit), butuh internet & API key.       |
-
-## 3. Jalankan
+Lalu jalankan:
 
 ```powershell
 venv\Scripts\activate
 python main.py
 ```
 
-Akan muncul icon kecil di system tray. Ada dua cara mengontrol rekaman,
-bisa dipakai bergantian:
-
-1. **Toggle** — tekan **Ctrl+Alt+V** (default, bisa diubah di `config.yaml`
-   -> `hotkey`) untuk **mulai** merekam, tekan **lagi** untuk berhenti &
-   langsung diketik.
-2. **Hold / walkie-talkie** — **TAHAN** tombol **Spasi** (atau **klik kiri
-   mouse**, default, bisa diubah di `config.yaml` -> `push_to_talk_key` /
-   `push_to_talk_mouse_button`) selama bicara, lalu **lepas** saat selesai
-   — otomatis berhenti & diketik, tidak perlu menekan apa pun lagi.
-
-Icon tray berubah merah saat sedang merekam.
-
-Klik kanan icon tray untuk keluar dari aplikasi.
-
-## 4. Cara pakai
-
-1. Klik di field/aplikasi tempat kamu mau mengetik (Notepad, Word, chat, dll).
-2. Tekan hotkey untuk **mulai** merekam.
-3. Bicara selengkap yang kamu mau, termasuk jeda untuk berpikir — tidak ada
-   batas waktu dan tidak akan terpotong otomatis.
-4. Tekan hotkey **lagi** saat selesai bicara. Barulah saat itu audio
-   diproses dan diketikkan ke aplikasi aktif (butuh beberapa saat tergantung
-   panjang kalimat & engine yang dipakai).
-5. Ucapkan **"EO"** dimana saja dalam kalimat untuk memicu Enter.
-   Contoh: *"halo dunia EO"* -> mengetik "halo dunia" lalu menekan Enter.
-5. Kata kode lain yang sudah disediakan (bisa diedit di `config.yaml`):
-   - `titik` -> `.`
-   - `koma` -> `,`
-   - `tanya` -> `?`
-   - `seru` -> `!`
-   - `spasi` -> Space
-   - `mundur` -> Backspace
-   - `hapus kata` -> Ctrl+Backspace (hapus satu kata)
-   - `tab` -> Tab
-
-## 5. Jalan otomatis saat Windows start (opsional)
-
-Buat shortcut ke `venv\Scripts\pythonw.exe main.py` (gunakan `pythonw.exe`
-agar tidak ada jendela console yang muncul), lalu letakkan shortcut itu di:
-
-```
-shell:startup
-```
-(ketik di Run / File Explorer address bar)
-
-## 6. Versi .exe (tidak perlu Python/venv untuk menjalankan)
-
-Supaya tidak perlu buka terminal setiap kali, VoiceType bisa dikompilasi
-jadi `VoiceType.exe` standalone pakai PyInstaller.
-
-Build (sekali saja, atau setiap ada perubahan kode):
+### Build ulang `.exe` sendiri (kalau ubah kode)
 
 ```powershell
 venv\Scripts\activate
 .\build.ps1
 ```
 
-Hasilnya ada di `dist\VoiceType\VoiceType.exe`, lengkap dengan
-`config.yaml` di sebelahnya (otomatis disalin dari `config.yaml` yang
-sudah ada, atau dari `config_sample.yaml` kalau belum ada). Folder
-`dist\VoiceType\` ini bisa dipindah/di-zip ke mana saja — isinya sudah
-lengkap (±400MB karena membundel Whisper offline, ctranslate2, dll).
+Hasilnya di `dist\VoiceType\VoiceType.exe`, sudah lengkap dengan
+`config.yaml` di sebelahnya. Folder ini (±400MB, karena membundel Whisper
+offline) bisa dipindah atau di-zip ke komputer lain.
 
-Setelah itu, cukup double-click `VoiceType.exe` — langsung muncul di
-system tray tanpa jendela console. Buat shortcut ke file ini di Desktop
-atau di `shell:startup` (lihat bagian 5) kalau mau jalan otomatis saat
-Windows start.
+---
 
-## Catatan performa
+## B. Pilih Engine (mesin pengenal suara)
 
-- `whisper_small` di CPU biasa: transkripsi per kalimat pendek biasanya
-  1-3 detik.
-- Jika komputer terasa berat, turunkan ke `whisper_small` (bukan `medium`),
-  atau pakai `groq` (transkripsi di server, hampir instan, tapi perlu
-  internet).
-- Bahasa campur Indonesia-Inggris didukung oleh ketiga engine; untuk hasil
-  terbaik, biarkan `language: null` (auto-detect) di config.
+Ada 3 pilihan, bisa diganti kapan saja lewat tray menu (klik kanan ikon →
+**Engine**) tanpa perlu restart aplikasi:
+
+| Engine           | Jalan di     | Kecepatan          | Kebutuhan                        |
+|------------------|--------------|--------------------|-----------------------------------|
+| `whisper_small`  | Offline (PC) | Sedang             | Gratis, download model ±150MB sekali |
+| `whisper_medium` | Offline (PC) | Lebih akurat, berat | Gratis, ±1.5GB, **butuh RAM besar** — hindari kalau RAM free < 4GB |
+| `groq`           | Cloud        | **Paling cepat & akurat** | Gratis (ada limit harian), butuh internet + API key |
+
+**Rekomendasi:** pakai `groq` kalau ada internet — jauh lebih cepat dan
+lebih akurat untuk Bahasa Indonesia dibanding model offline di PC biasa.
+
+Cara dapat API key Groq (gratis):
+1. Klik kanan ikon tray → **Settings...**
+2. Klik tombol **"Get my API key"** — akan membuka halaman
+   console.groq.com/keys di browser.
+3. Login/daftar gratis, buat key baru, copy.
+4. Paste ke field **Groq API key** di Settings, klik **Save**.
+
+---
+
+## C. Cara Pakai
+
+### 1. Kontrol mulai/berhenti bicara
+
+Ada dua cara, bisa dipakai bergantian:
+
+- **Toggle** — tekan hotkey (default **Ctrl+Alt+V**) untuk **mulai**,
+  tekan **lagi** untuk **berhenti**.
+- **Hold / walkie-talkie** — **tahan** tombol tertentu (default: tombol
+  **Pause**, atau **klik tengah mouse**) selama bicara, **lepas** untuk
+  berhenti.
+
+Icon tray berubah saat sesi sedang aktif (sedang mendengarkan).
+
+### 2. Ketik lewat suara
+
+1. Klik di field/aplikasi tempat kamu mau mengetik (Notepad, Word, chat).
+2. Mulai sesi (toggle atau tahan tombol hold).
+3. Bicara seperti biasa. Tiap kali kamu berhenti sejenak (~0.5 detik),
+   bagian kalimat itu langsung diketik — lanjutkan bicara kalimat
+   berikutnya tanpa menunggu.
+4. Berhenti sesi (toggle lagi, atau lepas tombol hold).
+
+### 3. Kata kode suara (voice commands)
+
+Ucapkan di mana saja dalam kalimat:
+
+| Ucapkan           | Hasil                        |
+|--------------------|-------------------------------|
+| `eo`               | Enter / ganti baris           |
+| `haha enter` / `haha ganti baris` / `haha baris baru` | Enter |
+| `haha titik`       | `.`                            |
+| `haha koma`        | `,`                            |
+| `haha tanya` / `haha tanda tanya` | `?`              |
+| `haha seru` / `haha tanda seru`  | `!`               |
+| `haha spasi`       | Space                          |
+| `haha mundur` / `haha backspace` | Backspace        |
+| `haha hapus kata`  | Ctrl+Backspace (hapus 1 kata)  |
+| `haha tab`         | Tab                            |
+
+Contoh: *"halo dunia eo"* → mengetik "halo dunia" lalu menekan Enter.
+
+Daftar ini bisa diedit lewat `config.yaml` bagian `voice_commands`.
+
+---
+
+## D. Settings (klik kanan ikon tray → Settings...)
+
+Semua isian di Settings pakai tombol **Assign** — klik tombol, lalu lakukan
+aksinya (tekan kombinasi tombol, atau klik mouse) — tidak perlu mengetik
+manual:
+
+- **Groq API key** — paste API key, atau pakai tombol "Get my API key".
+- **Bahasa** — `id` (Indonesia), `en` (Inggris), atau auto-detect.
+- **Hotkey (toggle)** — klik Assign, lalu tekan kombinasi tombol baru
+  (misal Ctrl+Alt+V).
+- **Tombol hold-to-talk** — klik Assign, lalu tekan 1 tombol keyboard yang
+  mau dipakai untuk walkie-talkie style.
+- **Mouse hold-to-talk** — klik Assign, lalu klik tombol mouse (atau
+  kombinasi, misal klik kiri+kanan bersamaan) yang mau dipakai.
+
+Klik **Save** untuk menyimpan — perubahan langsung aktif tanpa perlu
+restart aplikasi.
+
+---
+
+## E. Troubleshooting
+
+**Bicara tapi tidak ada teks yang muncul / tidak terdeteksi sama sekali:**
+Kemungkinan level mic terlalu pelan dibanding `vad_threshold` di
+`config.yaml`. Naikkan volume/boost mic di Windows Sound Settings, atau
+turunkan nilai `vad_threshold` (coba `0.002`–`0.01`) dan `MIN_SPEECH_RMS` di
+`main.py` sesuai level mic kamu.
+
+**Muncul kata aneh seperti "Terima kasih" padahal tidak diucapkan:**
+Ini halusinasi khas model Whisper saat menerima audio hampir diam/noise.
+Sudah ada filter bawaan (`HALLUCINATION_PHRASES` di `main.py`), tapi kalau
+masih muncul, naikkan `vad_threshold` sedikit atau tambahkan frasa yang
+sering muncul ke daftar itu.
+
+**Terasa lambat:** Pakai engine `groq` (cloud) dibanding `whisper_small`
+atau `whisper_medium` (lokal) — jauh lebih cepat kalau ada internet stabil.
+
+**App crash saat ganti engine / buka Settings:** Pastikan pakai build/kode
+terbaru — bug ini (konflik thread Tkinter) sudah diperbaiki. Kalau masih
+terjadi di `.exe`, build ulang (`.\build.ps1`) dari source terbaru.
+
+**`whisper_medium` membuat aplikasi tertutup sendiri tanpa error:**
+Kemungkinan besar kehabisan RAM saat memuat model (~1.5–3GB). Pakai
+`whisper_small` atau `groq` saja kalau RAM komputer terbatas.
+
+---
+
+## F. Keluar dari aplikasi
+
+Klik kanan ikon tray → **Keluar**.

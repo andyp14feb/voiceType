@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import yaml
 
@@ -29,4 +30,45 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("push_to_talk_mouse_button", None)
     cfg.setdefault("input_device", None)
     cfg.setdefault("voice_commands", {})
+    cfg.setdefault("vad_threshold", 0.002)
+    cfg.setdefault("chunk_silence_timeout", 0.5)
+    cfg.setdefault("chunk_max_seconds", 8.0)
     return cfg
+
+
+def _format_yaml_scalar(value) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = str(value)
+    # Quote if it needs it (has special YAML chars or would parse as another type).
+    # Quoted by hand (not yaml.safe_dump) because safe_dump can append a
+    # stray "...\n" document-end marker for some plain scalars, corrupting
+    # the single-line replacement this function is used for.
+    if text == "" or any(c in text for c in ':#"\'{}[],&*!|>%@`') or text.strip() != text:
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return text
+
+
+def update_config_value(key: str, value, path: str = DEFAULT_CONFIG_PATH) -> None:
+    """Rewrites a single top-level `key: value` line in config.yaml in place,
+    preserving comments and everything else in the file. Only touches a
+    line that starts at column 0 with `key:` (so nested keys like ones
+    under voice_commands are left untouched)."""
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    new_line = f"{key}: {_format_yaml_scalar(value)}"
+    pattern = re.compile(rf"^{re.escape(key)}:.*$", re.MULTILINE)
+
+    if pattern.search(text):
+        text = pattern.sub(new_line, text, count=1)
+    else:
+        text = text.rstrip("\n") + f"\n{new_line}\n"
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)

@@ -23,12 +23,19 @@ hotkey: "<ctrl>+<alt>+v"
 # Kosongkan (null) untuk mematikan mode ini.
 push_to_talk_key: space
 
-# TAHAN klik mouse ini untuk bicara, LEPAS = otomatis berhenti & diketik.
-# Pilihan: left | right | middle | null (matikan)
-push_to_talk_mouse_button: left
+# TAHAN klik mouse ini untuk bicara, LEPAS (salah satu saja) = otomatis
+# berhenti & diketik. Bisa kombinasi 2 tombol sekaligus (dipisah "+") biar
+# tidak ketrigger oleh klik biasa, misal "left+right" = tahan klik kiri DAN
+# kanan bersamaan. Pilihan: left | right | middle | left+right | null (matikan)
+push_to_talk_mouse_button: left+right
 
 # Device audio input (null = default microphone)
 input_device: null
+
+# ---- Pengaturan chunking "streaming" (teks muncul bertahap sambil bicara) ----
+chunk_silence_timeout: 0.5
+chunk_max_seconds: 8.0
+vad_threshold: 0.002
 
 # Kata kode suara -> aksi keyboard
 # Prefix "haha" dipakai supaya kata itu tidak ke-trigger kalau diucapkan

@@ -1,9 +1,13 @@
-"""Microphone capture: manual start/stop recording (push-to-talk style).
+"""Microphone capture with live chunking for a "streaming" feel.
 
-Recording never auto-cuts on silence — it only ends when you explicitly stop
-it (e.g. by pressing the hotkey again), so long pauses while thinking never
-truncate what you're saying.
+While a session is open (start()..stop()), audio is captured continuously
+and automatically cut into short chunks whenever you pause briefly (or a
+max chunk length is hit) - each finished chunk is pushed onto `chunks`
+immediately so it can be transcribed and typed while you keep talking,
+instead of waiting for the whole recording to end.
 """
+import queue
+import threading
 import numpy as np
 import sounddevice as sd
 
@@ -11,37 +15,89 @@ SAMPLE_RATE = 16000
 BLOCK_SIZE = 1024  # ~64ms blocks at 16kHz
 
 
-class Recorder:
-    def __init__(self, device=None):
+class LiveRecorder:
+    def __init__(
+        self,
+        device=None,
+        vad_threshold: float = 0.012,
+        chunk_silence_timeout: float = 0.5,
+        chunk_max_seconds: float = 8.0,
+    ):
         self.device = device
-        self._buffer: list[np.ndarray] = []
-        self._stream = None
+        self.vad_threshold = vad_threshold
+        self.chunk_silence_timeout = chunk_silence_timeout
+        self.chunk_max_seconds = chunk_max_seconds
 
-    def _callback(self, indata, frames, time_info, status):
-        self._buffer.append(indata[:, 0].copy())
+        self.chunks: "queue.Queue[np.ndarray]" = queue.Queue()
+
+        self._mic_queue: "queue.Queue[np.ndarray]" = queue.Queue()
+        self._stream = None
+        self._capture_thread = None
+        self._stop_event = threading.Event()
+
+    def _mic_callback(self, indata, frames, time_info, status):
+        self._mic_queue.put(indata[:, 0].copy())
 
     def start(self):
-        self._buffer = []
+        self._stop_event.clear()
+        with self._mic_queue.mutex:
+            self._mic_queue.queue.clear()
+
         self._stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
             channels=1,
             blocksize=BLOCK_SIZE,
             dtype="float32",
             device=self.device,
-            callback=self._callback,
+            callback=self._mic_callback,
         )
         self._stream.start()
 
-    def stop(self):
-        """Stops recording and returns (audio, sample_rate), or None if nothing was captured."""
-        if self._stream is None:
-            return None
-        self._stream.stop()
-        self._stream.close()
-        self._stream = None
+        self._capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self._capture_thread.start()
 
-        if not self._buffer:
-            return None
-        audio = np.concatenate(self._buffer)
-        self._buffer = []
-        return audio, SAMPLE_RATE
+    def stop(self):
+        self._stop_event.set()
+        if self._capture_thread is not None:
+            self._capture_thread.join(timeout=2)
+            self._capture_thread = None
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream.close()
+            self._stream = None
+
+    def _capture_loop(self):
+        blocks = []
+        silence_blocks = 0
+        started_speaking = False
+        silence_blocks_needed = max(1, int(self.chunk_silence_timeout * SAMPLE_RATE / BLOCK_SIZE))
+        max_blocks = max(1, int(self.chunk_max_seconds * SAMPLE_RATE / BLOCK_SIZE))
+
+        while not self._stop_event.is_set():
+            try:
+                block = self._mic_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+            volume = float(np.sqrt(np.mean(block ** 2)))
+            is_loud = volume > self.vad_threshold
+
+            if is_loud:
+                started_speaking = True
+                silence_blocks = 0
+                blocks.append(block)
+            elif started_speaking:
+                silence_blocks += 1
+                blocks.append(block)
+
+            chunk_done = started_speaking and (
+                silence_blocks >= silence_blocks_needed or len(blocks) >= max_blocks
+            )
+            if chunk_done:
+                self.chunks.put(np.concatenate(blocks))
+                blocks = []
+                silence_blocks = 0
+                started_speaking = False
+
+        if started_speaking and blocks:
+            self.chunks.put(np.concatenate(blocks))

@@ -1,33 +1,57 @@
 """VoiceType - voice-driven keyboard replacement.
 
-Two ways to control recording:
+Two ways to control a listening session:
 1. Toggle: press the hotkey (default Ctrl+Alt+V) to start, press it again
-   to stop and transcribe.
-2. Hold (walkie-talkie style): hold down a key (default: Space) and/or the
-   left mouse button - recording runs only while held, and stops the
-   instant you release it.
+   to stop.
+2. Hold (walkie-talkie style): hold down a key (default: Space) and/or a
+   mouse button combo - the session runs only while held.
 
-While recording there is no auto-cutoff on silence, so pauses to think
-never truncate your sentence. Say the configured voice commands (e.g.
-"EO") anywhere in your sentence to trigger Enter or other keys instead of
-typing them literally.
+Within a session, audio is cut into short chunks on brief pauses and each
+chunk is transcribed & typed as soon as it's ready - so text appears
+progressively while you keep talking, instead of only after you stop the
+whole session. Say the configured voice commands (e.g. "EO") anywhere in
+a chunk to trigger Enter or other keys instead of typing them literally.
 """
+import os
 import sys
 import threading
+import time
+import tkinter as tk
 
+import numpy as np
 from pynput import keyboard, mouse
 
-from voicetype.config import load_config
+from voicetype.config import load_config, update_config_value
 from voicetype.engines import build_engine
-from voicetype.audio import Recorder
+from voicetype.audio import LiveRecorder
 from voicetype.commands import parse
 from voicetype.typer import execute
 from voicetype.tray import TrayApp
+from voicetype.settings_window import open_settings_window
 
 _MOUSE_BUTTONS = {
     "left": mouse.Button.left,
     "right": mouse.Button.right,
     "middle": mouse.Button.middle,
+}
+
+# Below this RMS level, audio is treated as silence and skipped entirely -
+# this is one of the things that stops Whisper from hallucinating phrases
+# like "Terima kasih" out of near-silent/noise-only recordings.
+MIN_SPEECH_RMS = 0.0015
+
+# Minimum chunk length (seconds) to bother transcribing at all. Very short
+# blips (breath, mic bump, a brief noise) are what most commonly produce
+# hallucinated filler phrases - real speech is almost never this short.
+MIN_SPEECH_SECONDS = 0.6
+
+# Common Whisper hallucination phrases that tend to appear out of silence,
+# breath noise, or background noise - especially at the end of a recording.
+# Matched case-insensitively against the whole chunk's transcript.
+HALLUCINATION_PHRASES = {
+    "terima kasih", "terima kasih telah menonton", "terima kasih banyak",
+    "terima kasih kembali", "makasih", "thank you for watching",
+    "thanks for watching", "subscribe", "oke", "ok",
 }
 
 
@@ -41,8 +65,36 @@ class VoiceTypeApp:
         self.engine = build_engine(cfg)
         print("[VoiceType] Engine siap.")
 
-        self.recorder = Recorder(device=cfg.get("input_device"))
-        self.tray = TrayApp(on_quit=self._quit)
+        self.recorder = LiveRecorder(
+            device=cfg.get("input_device"),
+            vad_threshold=cfg.get("vad_threshold", 0.012),
+            chunk_silence_timeout=cfg.get("chunk_silence_timeout", 0.5),
+            chunk_max_seconds=cfg.get("chunk_max_seconds", 8.0),
+        )
+        self.tray = TrayApp(
+            on_quit=self._quit,
+            on_switch_engine=self.switch_engine,
+            get_current_engine=lambda: self.cfg.get("engine"),
+            on_open_settings=self.open_settings,
+        )
+        self._quitting = False
+        self._engine_lock = threading.Lock()
+        self._settings_open = False
+        self._hotkey_listener = None
+        self._tk_root = None  # created on the main thread in run()
+
+        self._pressed_mouse_buttons: set = set()
+        self._mouse_combo = self._parse_mouse_combo(cfg.get("push_to_talk_mouse_button"))
+
+    @staticmethod
+    def _parse_mouse_combo(spec):
+        """spec is e.g. "left", "left+right", or None. Returns a frozenset of
+        mouse.Button, or None if disabled."""
+        if not spec:
+            return None
+        names = [p.strip().lower() for p in str(spec).split("+")]
+        buttons = {_MOUSE_BUTTONS[n] for n in names if n in _MOUSE_BUTTONS}
+        return frozenset(buttons) if buttons else None
 
     # ---- toggle mode (hotkey) ----
 
@@ -70,16 +122,20 @@ class VoiceTypeApp:
                     self._stop_and_transcribe()
 
     def _on_mouse_click(self, x, y, button, pressed):
-        hold_button_name = self.cfg.get("push_to_talk_mouse_button")
-        if not hold_button_name:
+        if self._mouse_combo is None or button not in self._mouse_combo:
             return
-        target = _MOUSE_BUTTONS.get(hold_button_name.lower())
-        if button != target:
-            return
+
         with self._lock:
-            if pressed and not self.is_recording:
+            if pressed:
+                self._pressed_mouse_buttons.add(button)
+            else:
+                self._pressed_mouse_buttons.discard(button)
+
+            combo_fully_pressed = self._mouse_combo.issubset(self._pressed_mouse_buttons)
+
+            if combo_fully_pressed and not self.is_recording:
                 self._start_recording()
-            elif not pressed and self.is_recording:
+            elif not combo_fully_pressed and self.is_recording:
                 self._stop_and_transcribe()
 
     # ---- shared recording logic ----
@@ -88,41 +144,134 @@ class VoiceTypeApp:
         self.is_recording = True
         self.tray.set_listening(True)
         self.recorder.start()
-        print("[VoiceType] Merekam...")
+        print("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
 
     def _stop_and_transcribe(self):
         self.is_recording = False
         self.tray.set_listening(False)
-        result = self.recorder.stop()
-        print("[VoiceType] Berhenti merekam, memproses...")
+        self.recorder.stop()  # flushes any trailing in-progress chunk into the queue
+        print("[VoiceType] Berhenti mendengarkan.")
 
-        if result is None:
-            print("[VoiceType] Tidak ada audio terekam.")
-            return
-
-        # Transcribe off the caller's thread so hotkey/hold listeners stay
-        # responsive and a new recording can start right away.
-        threading.Thread(target=self._process, args=result, daemon=True).start()
+    def _chunk_consumer_loop(self):
+        """Runs for the lifetime of the app: pulls finished audio chunks and
+        transcribes+types each one as soon as it's ready, so typing happens
+        progressively while a session is still recording the next chunk."""
+        while True:
+            audio = self.recorder.chunks.get()
+            self._process(audio, 16000)
 
     def _process(self, audio, sample_rate):
+        duration = len(audio) / sample_rate if len(audio) else 0.0
+        rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
+
+        if rms < MIN_SPEECH_RMS or duration < MIN_SPEECH_SECONDS:
+            print(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
+            return
+
+        t0 = time.monotonic()
         try:
             text = self.engine.transcribe(audio, sample_rate)
         except Exception as e:
             print(f"[VoiceType] Error transkripsi: {e}")
             return
+        elapsed = time.monotonic() - t0
 
         if not text:
-            print("[VoiceType] (tidak ada suara terdeteksi)")
+            print(f"[VoiceType] (tidak ada suara terdeteksi) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
             return
 
-        print(f"[VoiceType] Dengar: {text!r}")
+        normalized = text.strip().lower().strip(".,!?…")
+        if normalized in HALLUCINATION_PHRASES and duration < 3.0:
+            print(f"[VoiceType] (dibuang, kemungkinan halusinasi: {text!r}) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+            return
+
+        print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
         tokens = parse(text, self.cfg.get("voice_commands", {}))
         execute(tokens)
 
     def _quit(self):
+        self._quitting = True
         if self.is_recording:
             self.recorder.stop()
-        sys.exit(0)
+        # Called from the tray's own thread; os._exit terminates the whole
+        # process immediately regardless of which thread calls it (the main
+        # thread is parked in the Tk mainloop and won't otherwise notice).
+        os._exit(0)
+
+    # ---- engine switching (tray submenu) ----
+
+    def switch_engine(self, name: str):
+        if name == self.cfg.get("engine"):
+            return
+        threading.Thread(target=self._switch_engine_worker, args=(name,), daemon=True).start()
+
+    def _switch_engine_worker(self, name: str):
+        with self._engine_lock:
+            self.tray.set_status(f"Memuat engine {name}...")
+            print(f"[VoiceType] Mengganti engine ke {name} ...")
+            try:
+                new_cfg = {**self.cfg, "engine": name}
+                new_engine = build_engine(new_cfg)
+            except Exception as e:
+                print(f"[VoiceType] Gagal memuat engine {name}: {e}")
+                self.tray.set_status("Tidak mendengarkan")
+                return
+
+            self.engine = new_engine
+            self.cfg["engine"] = name
+            try:
+                update_config_value("engine", name)
+            except Exception as e:
+                print(f"[VoiceType] Gagal menyimpan pilihan engine ke config.yaml: {e}")
+
+            print(f"[VoiceType] Engine aktif: {name}")
+            self.tray.set_status("Tidak mendengarkan" if not self.is_recording else "Mendengarkan")
+
+    # ---- settings window (tray menu) ----
+    # Tkinter is not thread-safe: every Tk call must happen on the same
+    # thread that runs the Tk mainloop. The tray/hotkey callbacks run on
+    # their own threads, so opening the window is scheduled onto the Tk
+    # mainloop (running on the main thread, see run()) via root.after().
+
+    def open_settings(self):
+        if self._settings_open or self._tk_root is None:
+            return
+        self._settings_open = True
+        self._tk_root.after(0, self._build_settings_window)
+
+    def _build_settings_window(self):
+        def clear_flag():
+            self._settings_open = False
+
+        try:
+            top = open_settings_window(self._tk_root, self.cfg, on_saved=self._apply_settings_changes)
+            top.bind("<Destroy>", lambda e: clear_flag() if e.widget is top else None)
+        except Exception as e:
+            print(f"[VoiceType] Gagal membuka settings: {e}")
+            clear_flag()
+
+    def _apply_settings_changes(self, changed: dict):
+        print(f"[VoiceType] Settings disimpan: {list(changed.keys())}")
+        self.cfg.update(changed)
+
+        if "push_to_talk_mouse_button" in changed:
+            self._mouse_combo = self._parse_mouse_combo(changed["push_to_talk_mouse_button"])
+
+        if "hotkey" in changed:
+            self._rebind_hotkey(changed["hotkey"])
+
+        if "groq_api_key" in changed or "language" in changed:
+            # Rebuild the current engine with the new key/language.
+            threading.Thread(
+                target=self._switch_engine_worker, args=(self.cfg["engine"],), daemon=True
+            ).start()
+
+    def _rebind_hotkey(self, new_hotkey: str):
+        if self._hotkey_listener is not None:
+            self._hotkey_listener.stop()
+        self._hotkey_listener = keyboard.GlobalHotKeys({new_hotkey: self.toggle_listening})
+        self._hotkey_listener.start()
+        print(f"[VoiceType] Hotkey toggle baru: {new_hotkey}")
 
     def run(self):
         self.tray.run_in_background()
@@ -135,8 +284,10 @@ class VoiceTypeApp:
         if hold_key:
             print(f"[VoiceType] Atau TAHAN tombol '{hold_key}' untuk bicara (lepas = selesai).")
         if hold_button:
-            print(f"[VoiceType] Atau TAHAN klik '{hold_button}' mouse untuk bicara (lepas = selesai).")
+            print(f"[VoiceType] Atau TAHAN klik '{hold_button}' mouse (semua tombol sekaligus) untuk bicara (lepas salah satu = selesai).")
         self._print_voice_commands()
+
+        threading.Thread(target=self._chunk_consumer_loop, daemon=True).start()
 
         mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
         mouse_listener.start()
@@ -147,8 +298,14 @@ class VoiceTypeApp:
         )
         hold_listener.start()
 
-        with keyboard.GlobalHotKeys({hotkey_str: self.toggle_listening}):
-            threading.Event().wait()  # block forever; hotkey + hold + tray threads do the work
+        self._rebind_hotkey(hotkey_str)
+
+        # Tk must live on the main thread. This mainloop() call blocks here
+        # for the lifetime of the app (same role threading.Event().wait()
+        # played before) while tray/hotkey/hold/consumer threads do the work.
+        self._tk_root = tk.Tk()
+        self._tk_root.withdraw()
+        self._tk_root.mainloop()
 
     def _print_voice_commands(self):
         commands = self.cfg.get("voice_commands", {})
