@@ -48,7 +48,12 @@ def _format_yaml_scalar(value) -> str:
     # Quoted by hand (not yaml.safe_dump) because safe_dump can append a
     # stray "...\n" document-end marker for some plain scalars, corrupting
     # the single-line replacement this function is used for.
-    if text == "" or any(c in text for c in ':#"\'{}[],&*!|>%@`') or text.strip() != text:
+    if (
+        text == ""
+        or any(c in text for c in ':#"\'{}[],&*!|>%@`?')
+        or text[0] in "-?:"
+        or text.strip() != text
+    ):
         escaped = text.replace("\\", "\\\\").replace('"', '\\"')
         return f'"{escaped}"'
     return text
@@ -69,6 +74,33 @@ def update_config_value(key: str, value, path: str = DEFAULT_CONFIG_PATH) -> Non
         text = pattern.sub(new_line, text, count=1)
     else:
         text = text.rstrip("\n") + f"\n{new_line}\n"
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def update_voice_commands(mapping: dict, path: str = DEFAULT_CONFIG_PATH) -> None:
+    """Rewrites the whole `voice_commands:` block (phrase -> action) in
+    config.yaml in place. Any per-entry comments inside the old block are
+    not preserved (the block is fully regenerated), but the rest of the
+    file is left untouched."""
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    lines = ["voice_commands:"]
+    for phrase, action in mapping.items():
+        lines.append(f"  {_format_yaml_scalar(phrase)}: {_format_yaml_scalar(action)}")
+    block = "\n".join(lines) + "\n"
+
+    # Match the voice_commands: line plus every following line that is
+    # blank or indented (i.e. still part of the block), up to the next
+    # top-level key or end of file.
+    pattern = re.compile(r"^voice_commands:.*?(?=^\S|\Z)", re.MULTILINE | re.DOTALL)
+
+    if pattern.search(text):
+        text = pattern.sub(block, text, count=1)
+    else:
+        text = text.rstrip("\n") + f"\n{block}"
 
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)

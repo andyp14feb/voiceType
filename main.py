@@ -54,6 +54,15 @@ HALLUCINATION_PHRASES = {
     "thanks for watching", "subscribe", "oke", "ok",
 }
 
+# If transcribing fails on the current engine (network error for groq,
+# out-of-memory/model error for whisper_medium, etc.), automatically fall
+# back to a lighter/safer engine instead of silently dropping every chunk.
+# whisper_small has no further fallback - it's the safety net.
+ENGINE_FALLBACK = {
+    "groq": "whisper_small",
+    "whisper_medium": "whisper_small",
+}
+
 
 class VoiceTypeApp:
     def __init__(self, cfg: dict):
@@ -172,8 +181,14 @@ class VoiceTypeApp:
         try:
             text = self.engine.transcribe(audio, sample_rate)
         except Exception as e:
-            print(f"[VoiceType] Error transkripsi: {e}")
-            return
+            print(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
+            if not self._fallback_engine_once():
+                return
+            try:
+                text = self.engine.transcribe(audio, sample_rate)
+            except Exception as e2:
+                print(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
+                return
         elapsed = time.monotonic() - t0
 
         if not text:
@@ -188,6 +203,37 @@ class VoiceTypeApp:
         print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
         tokens = parse(text, self.cfg.get("voice_commands", {}))
         execute(tokens)
+
+    def _fallback_engine_once(self) -> bool:
+        """Called right after a transcribe() failure. Switches to the
+        configured fallback engine (in-memory only, not saved to
+        config.yaml) so the session keeps working instead of dropping
+        every chunk. Returns True if a fallback was applied."""
+        current = self.cfg.get("engine")
+        fallback = ENGINE_FALLBACK.get(current)
+        if not fallback:
+            return False
+
+        with self._engine_lock:
+            # Another thread (or a previous chunk) may have already
+            # switched us away from `current` - nothing to do then.
+            if self.cfg.get("engine") != current:
+                return self.cfg.get("engine") == fallback
+
+            print(f"[VoiceType] Engine {current} gagal, fallback otomatis ke {fallback} ...")
+            self.tray.set_status(f"Fallback ke {fallback}...")
+            try:
+                new_engine = build_engine({**self.cfg, "engine": fallback})
+            except Exception as e:
+                print(f"[VoiceType] Fallback ke {fallback} juga gagal: {e}")
+                self.tray.set_status("Tidak mendengarkan")
+                return False
+
+            self.engine = new_engine
+            self.cfg["engine"] = fallback
+            print(f"[VoiceType] Engine aktif (fallback): {fallback}")
+            self.tray.set_status("Tidak mendengarkan")
+            return True
 
     def _quit(self):
         self._quitting = True

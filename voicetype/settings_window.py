@@ -8,7 +8,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk, messagebox
 
-from .config import update_config_value
+from .config import update_config_value, update_voice_commands
 from .key_capture import capture_hotkey_combo, capture_single_key, capture_mouse_combo
 
 GROQ_API_KEY_URL = "https://console.groq.com/keys"
@@ -93,6 +93,105 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
+    # ---- Voice commands editor (kata kode suara -> aksi) ----
+
+    commands = dict(cfg.get("voice_commands", {}))
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    ttk.Label(frame, text="Kata kode suara:").grid(row=row, column=0, sticky="nw", **pad)
+
+    cmd_cell = ttk.Frame(frame)
+    cmd_cell.grid(row=row, column=1, sticky="w", **pad)
+
+    cmd_listbox = tk.Listbox(cmd_cell, width=32, height=6)
+    cmd_listbox.pack(side="left")
+
+    def _refresh_cmd_listbox():
+        cmd_listbox.delete(0, "end")
+        for phrase, action in commands.items():
+            cmd_listbox.insert("end", f"{phrase}  ->  {action}")
+
+    _refresh_cmd_listbox()
+
+    cmd_btns = ttk.Frame(cmd_cell)
+    cmd_btns.pack(side="left", padx=(6, 0), fill="y")
+
+    def _prompt_phrase_action(initial_phrase="", initial_action=""):
+        """Small blocking dialog to type a phrase and its action. Returns
+        (phrase, action) or None if cancelled."""
+        dlg = tk.Toplevel(top)
+        dlg.title("Kata kode suara")
+        dlg.resizable(False, False)
+        dlg.transient(top)
+        dlg.attributes("-topmost", True)
+
+        ttk.Label(dlg, text="Ucapkan (phrase):").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+        phrase_var = tk.StringVar(value=initial_phrase)
+        ttk.Entry(dlg, textvariable=phrase_var, width=28).grid(row=0, column=1, padx=8, pady=6)
+
+        ttk.Label(dlg, text="Aksi (contoh: enter, ., ,, ?, !, space,\nbackspace, tab, ctrl+backspace):").grid(
+            row=1, column=0, sticky="w", padx=8, pady=6
+        )
+        action_var = tk.StringVar(value=initial_action)
+        ttk.Entry(dlg, textvariable=action_var, width=28).grid(row=1, column=1, padx=8, pady=6)
+
+        result = {}
+
+        def on_ok():
+            phrase = phrase_var.get().strip().lower()
+            action = action_var.get().strip()
+            if not phrase or not action:
+                messagebox.showerror("VoiceType", "Phrase dan aksi tidak boleh kosong.", parent=dlg)
+                return
+            result["phrase"] = phrase
+            result["action"] = action
+            dlg.destroy()
+
+        btn_row = ttk.Frame(dlg)
+        btn_row.grid(row=2, column=0, columnspan=2, pady=8)
+        ttk.Button(btn_row, text="OK", command=on_ok).pack(side="left", padx=5)
+        ttk.Button(btn_row, text="Batal", command=dlg.destroy).pack(side="left", padx=5)
+
+        dlg.lift()
+        dlg.focus_force()
+        dlg.wait_window()
+        return (result["phrase"], result["action"]) if result else None
+
+    def on_add_cmd():
+        picked = _prompt_phrase_action()
+        if picked:
+            phrase, action = picked
+            commands[phrase] = action
+            _refresh_cmd_listbox()
+
+    def on_edit_cmd():
+        sel = cmd_listbox.curselection()
+        if not sel:
+            return
+        old_phrase = list(commands.keys())[sel[0]]
+        picked = _prompt_phrase_action(old_phrase, commands[old_phrase])
+        if picked:
+            new_phrase, action = picked
+            if new_phrase != old_phrase:
+                del commands[old_phrase]
+            commands[new_phrase] = action
+            _refresh_cmd_listbox()
+
+    def on_remove_cmd():
+        sel = cmd_listbox.curselection()
+        if not sel:
+            return
+        phrase = list(commands.keys())[sel[0]]
+        del commands[phrase]
+        _refresh_cmd_listbox()
+
+    ttk.Button(cmd_btns, text="Tambah", command=on_add_cmd).pack(fill="x", pady=2)
+    ttk.Button(cmd_btns, text="Edit", command=on_edit_cmd).pack(fill="x", pady=2)
+    ttk.Button(cmd_btns, text="Hapus", command=on_remove_cmd).pack(fill="x", pady=2)
+    row += 1
+
     button_frame = ttk.Frame(frame)
     button_frame.grid(row=row, column=0, columnspan=2, pady=10)
 
@@ -121,9 +220,15 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if new_hold_mouse != cfg.get("push_to_talk_mouse_button"):
             changed["push_to_talk_mouse_button"] = new_hold_mouse
 
+        if commands != cfg.get("voice_commands", {}):
+            changed["voice_commands"] = dict(commands)
+
         try:
             for key, value in changed.items():
-                update_config_value(key, value)
+                if key == "voice_commands":
+                    update_voice_commands(value)
+                else:
+                    update_config_value(key, value)
         except Exception as e:
             messagebox.showerror("VoiceType", f"Gagal menyimpan: {e}", parent=top)
             return
