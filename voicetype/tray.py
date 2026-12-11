@@ -1,5 +1,7 @@
 """System tray icon: shows listening status, lets you switch engine, and
 opens the settings window. Right-click for the menu."""
+import os
+import sys
 import threading
 from PIL import Image, ImageDraw
 import pystray
@@ -11,11 +13,43 @@ ENGINE_LABELS = {
     "openai": "OpenAI Whisper (online, berbayar)",
 }
 
+# Same base-dir pattern as config.py/version.py: next to the .exe when
+# frozen, project root when running from source. build.ps1 copies
+# icon.ico there directly (not via PyInstaller --add-data) so this
+# matches where config.yaml/build_info.txt already live.
+if getattr(sys, "frozen", False):
+    _BASE_DIR = os.path.dirname(sys.executable)
+else:
+    _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ICON_PATH = os.path.join(_BASE_DIR, "voicetype", "icon.ico")
+
+_STATUS_COLORS = {
+    "gray": (140, 140, 140, 255),
+    "red": (220, 40, 40, 255),
+    "orange": (255, 150, 0, 255),
+}
+
+
+def _load_base_icon() -> Image.Image:
+    try:
+        img = Image.open(_ICON_PATH).convert("RGBA")
+        if img.size != (64, 64):
+            img = img.resize((64, 64), Image.LANCZOS)
+        return img
+    except OSError:
+        # Fallback so a missing icon.ico (e.g. a dev checkout that hasn't
+        # run build.ps1) doesn't crash the tray - a plain gray circle.
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        ImageDraw.Draw(img).ellipse((8, 8, 56, 56), fill=(150, 150, 150, 255))
+        return img
+
 
 def _make_icon(color: str) -> Image.Image:
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    """App icon with a small status-colored dot badged in the corner."""
+    img = _load_base_icon().copy()
     draw = ImageDraw.Draw(img)
-    draw.ellipse((8, 8, 56, 56), fill=color)
+    badge = _STATUS_COLORS.get(color, _STATUS_COLORS["gray"])
+    draw.ellipse((42, 42, 62, 62), fill=badge, outline=(255, 255, 255, 255), width=2)
     return img
 
 

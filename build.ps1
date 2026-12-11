@@ -19,34 +19,71 @@ if ($running) {
     Start-Sleep -Seconds 2
 }
 
+# Remove the old dist\VoiceType\ ourselves, with retries, instead of
+# letting PyInstaller's own remove-then-recreate race against whatever
+# else (antivirus real-time scan, search indexer) can briefly grab a
+# lock on a just-deleted path - that race is what caused "Access is
+# denied" on os.makedirs() even with nothing obviously holding the file.
+function Remove-DistVoiceType {
+    if (-not (Test-Path dist\VoiceType)) { return }
+    # dist\VoiceType\_models can contain large (100+MB) model blobs left
+    # over from an earlier interrupted build - Windows Defender's
+    # real-time scan of a file that size can itself take several seconds
+    # (more on a low-memory machine), so give this a generous budget
+    # rather than giving up after a couple of quick retries.
+    for ($i = 1; $i -le 10; $i++) {
+        try {
+            Remove-Item dist\VoiceType -Recurse -Force -ErrorAction Stop
+            return
+        } catch {
+            Write-Output "dist\VoiceType masih terkunci, coba lagi ($i/10) ..."
+            Start-Sleep -Seconds 5
+        }
+    }
+    throw "Tidak bisa menghapus dist\VoiceType (terkunci terus-menerus). Tutup Explorer/antivirus yang mungkin membuka folder itu, lalu coba lagi."
+}
+
 venv\Scripts\python.exe -m pip install -r requirements-dev.txt -q
 
 if (-not (Test-Path voicetype\icon.ico)) {
     venv\Scripts\python.exe generate_icon.py
 }
 
-venv\Scripts\python.exe -m PyInstaller `
-  --name VoiceType `
-  --onedir `
-  --windowed `
-  --noconfirm `
-  --icon voicetype\icon.ico `
-  --collect-all sounddevice `
-  --collect-all pystray `
-  --collect-all pynput `
-  --collect-all PIL `
-  --collect-all faster_whisper `
-  --collect-all ctranslate2 `
-  --collect-all onnxruntime `
-  --collect-all av `
-  --collect-all huggingface_hub `
-  --collect-all tokenizers `
-  main.py
-if ($LASTEXITCODE -ne 0) {
-    throw "PyInstaller gagal (exit code $LASTEXITCODE) - lihat error di atas. Build dihentikan, dist\VoiceType\ TIDAK diperbarui."
+# The same transient lock (antivirus/indexer briefly holding a handle on a
+# just-deleted path) can also hit PyInstaller mid-build, not just our own
+# cleanup above - so retry the whole PyInstaller pass a few times too
+# rather than giving up on the first "Access is denied".
+$builtOk = $false
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    Remove-DistVoiceType
+
+    venv\Scripts\python.exe -m PyInstaller `
+      --name VoiceType `
+      --onedir `
+      --windowed `
+      --noconfirm `
+      --icon voicetype\icon.ico `
+      --collect-all sounddevice `
+      --collect-all pystray `
+      --collect-all pynput `
+      --collect-all PIL `
+      --collect-all faster_whisper `
+      --collect-all ctranslate2 `
+      --collect-all onnxruntime `
+      --collect-all av `
+      --collect-all huggingface_hub `
+      --collect-all tokenizers `
+      main.py
+
+    if ($LASTEXITCODE -eq 0 -and (Test-Path dist\VoiceType\VoiceType.exe)) {
+        $builtOk = $true
+        break
+    }
+    Write-Output "Build PyInstaller gagal (percobaan $attempt/3, kemungkinan file terkunci sesaat) - coba lagi ..."
+    Start-Sleep -Seconds 3
 }
-if (-not (Test-Path dist\VoiceType\VoiceType.exe)) {
-    throw "dist\VoiceType\VoiceType.exe tidak ada setelah PyInstaller selesai (kemungkinan file terkunci atau dihapus antivirus). Build dihentikan - coba jalankan lagi."
+if (-not $builtOk) {
+    throw "PyInstaller tetap gagal setelah 3 percobaan - lihat error di atas. Build dihentikan, dist\VoiceType\ TIDAK diperbarui."
 }
 
 if (Test-Path config.yaml) {
@@ -56,6 +93,14 @@ if (Test-Path config.yaml) {
     Write-Output "config.yaml belum ada, pakai config_sample.yaml sebagai default. Jangan lupa isi groq_api_key di dist\VoiceType\config.yaml"
 }
 Copy-Item config_sample.yaml dist\VoiceType\config_sample.yaml -Force
+
+# icon.ico is only baked into VoiceType.exe's own resource by --icon above
+# (that's what Explorer/Start Menu/taskbar show for the .exe itself) - it
+# is not bundled as a readable file for the app's own code. Copy it next
+# to the .exe (same place config.yaml/build_info.txt already live) so the
+# tray icon can load the real artwork instead of a plain colored dot.
+New-Item -ItemType Directory -Force -Path dist\VoiceType\voicetype | Out-Null
+Copy-Item voicetype\icon.ico dist\VoiceType\voicetype\icon.ico -Force
 
 Get-Date -Format "yyyy-MM-dd HH:mm" | Out-File -FilePath dist\VoiceType\build_info.txt -Encoding utf8 -NoNewline
 
