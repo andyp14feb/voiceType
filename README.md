@@ -6,9 +6,30 @@ bicara, dan apa yang kamu ucapkan langsung diketik ke aplikasi yang sedang
 aktif (Notepad, Word, browser, chat, dll) — teks muncul bertahap sambil kamu
 masih bicara, tidak perlu menunggu sampai selesai.
 
-Ucapkan **"EO"** di mana saja dalam kalimat untuk menekan Enter / ganti
-baris. Kata kode lain (titik, koma, dll) bisa diatur lewat Settings atau di
-`config.yaml`.
+Ucapkan **"HH Enter"** di mana saja dalam kalimat untuk menekan Enter /
+ganti baris. Kata kode lain (titik, koma, dll) bisa diatur lewat Settings
+atau di `config.yaml`.
+
+---
+
+## Latar belakang
+
+Aplikasi ini lahir dari kebutuhan pribadi. Diskusi panjang dengan AI
+biasanya ditemani fitur voice mode di ChatGPT, Claude, atau Gemini — tapi
+fitur itu umumnya hanya tersedia di web/app interface. Di Linux yang
+hanya memakai CLI tanpa antarmuka web, cara mengaktifkan mode suara
+belum ditemukan, sehingga opsi ini praktis tidak tersedia.
+
+Kebutuhan lainnya: saat harus menuliskan instruksi yang cukup panjang ke
+AI — baik lewat Notepad, Notepad++, maupun di dalam VS Code — mengetik
+manual terasa kurang efisien dibanding langsung bicara. Dari situ
+muncul kebutuhan akan alat voice-to-text yang bisa dipakai di aplikasi
+apa saja, tidak terbatas pada satu antarmuka AI tertentu.
+
+VoiceType dibangun untuk menjawab kebutuhan itu. Setelah jadi dan
+terasa cukup berguna untuk pemakaian sehari-hari, repo ini dibagikan
+secara terbuka dengan harapan juga bermanfaat bagi orang lain dengan
+kebutuhan serupa.
 
 ---
 
@@ -162,7 +183,7 @@ Ucapkan di mana saja dalam kalimat:
 | `hh hapus kata`    | Ctrl+Backspace (hapus 1 kata)  |
 | `hh tab`           | Tab                            |
 
-Contoh: *"halo dunia eo"* → mengetik "halo dunia" lalu menekan Enter.
+Contoh: *"halo dunia hh enter"* → mengetik "halo dunia" lalu menekan Enter.
 
 Daftar ini bisa diedit lewat Settings (tombol Tambah/Edit/Hapus) atau
 langsung di `config.yaml` bagian `voice_commands`. Pencocokan tidak peka
