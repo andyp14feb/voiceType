@@ -3,6 +3,22 @@
 
 $ErrorActionPreference = "Stop"
 
+# PyInstaller needs to delete the old dist\VoiceType\VoiceType.exe, which
+# fails with "Access is denied" if the app (or its tray icon) is still
+# running - stop it first instead of silently keeping a stale .exe.
+$running = Get-Process -Name VoiceType -ErrorAction SilentlyContinue
+if ($running) {
+    Write-Output "VoiceType.exe masih berjalan - menutupnya dulu sebelum build ..."
+    $running | Stop-Process -Force
+    # Stop-Process returns before the OS has necessarily released the
+    # process's file handles (on the .exe itself and its _internal DLLs) -
+    # writing over those too soon can silently leave a stale/incomplete
+    # dist\VoiceType\ even though PyInstaller logs "completed successfully".
+    # Wait for it to actually be gone instead of a fixed short sleep.
+    $running | ForEach-Object { $_.WaitForExit(10000) }
+    Start-Sleep -Seconds 2
+}
+
 venv\Scripts\python.exe -m pip install -r requirements-dev.txt -q
 
 if (-not (Test-Path voicetype\icon.ico)) {
@@ -26,6 +42,12 @@ venv\Scripts\python.exe -m PyInstaller `
   --collect-all huggingface_hub `
   --collect-all tokenizers `
   main.py
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller gagal (exit code $LASTEXITCODE) - lihat error di atas. Build dihentikan, dist\VoiceType\ TIDAK diperbarui."
+}
+if (-not (Test-Path dist\VoiceType\VoiceType.exe)) {
+    throw "dist\VoiceType\VoiceType.exe tidak ada setelah PyInstaller selesai (kemungkinan file terkunci atau dihapus antivirus). Build dihentikan - coba jalankan lagi."
+}
 
 if (Test-Path config.yaml) {
     Copy-Item config.yaml dist\VoiceType\config.yaml -Force
