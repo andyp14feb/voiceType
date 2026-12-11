@@ -14,7 +14,21 @@ baris. Kata kode lain (titik, koma, dll) bisa diatur lewat Settings atau di
 
 ## A. Cara Install
 
-### Opsi 1 — Pakai `.exe` jadi (paling mudah, rekomendasi)
+### Opsi 0 — Pakai installer `.exe` (paling praktis untuk dibagikan)
+
+Kalau kamu punya `VoiceType-Setup.exe` (hasil `.\build_installer.ps1`, lihat
+bagian "Build installer sendiri" di bawah):
+
+1. Double-click `VoiceType-Setup.exe`, ikuti wizard-nya.
+2. Centang "Buat shortcut di Desktop" dan/atau "Jalankan otomatis saat
+   Windows start" kalau mau.
+3. Setelah selesai, edit `config.yaml` di folder install (klik kanan
+   shortcut → Open file location) untuk isi `groq_api_key` (lihat bagian
+   B), lalu jalankan VoiceType dari Start Menu/Desktop.
+
+Tidak perlu admin/UAC — terinstall ke folder user sendiri.
+
+### Opsi 1 — Pakai `.exe` jadi tanpa installer
 
 Kalau kamu sudah punya folder hasil build (`dist\VoiceType\`) atau menerima
 folder itu dari orang lain:
@@ -61,6 +75,22 @@ venv\Scripts\activate
 Hasilnya di `dist\VoiceType\VoiceType.exe`, sudah lengkap dengan
 `config.yaml` di sebelahnya. Folder ini (±400MB, karena membundel Whisper
 offline) bisa dipindah atau di-zip ke komputer lain.
+
+### Build installer sendiri (`VoiceType-Setup.exe`)
+
+Supaya lebih praktis dibagikan (satu file `.exe`, ada wizard install,
+shortcut Desktop/Start Menu, opsi auto-start):
+
+```powershell
+venv\Scripts\activate
+.\build_installer.ps1
+```
+
+Script ini otomatis: install Inno Setup lewat `winget` kalau belum ada,
+jalankan `build.ps1` untuk membuat `dist\VoiceType\`, lalu bungkus
+jadi `dist_installer\VoiceType-Setup.exe`. Kalau `dist\VoiceType\` sudah
+up to date dan hanya mau build ulang installer-nya saja, pakai
+`.\build_installer.ps1 -SkipAppBuild`.
 
 ---
 
@@ -117,19 +147,80 @@ Ucapkan di mana saja dalam kalimat:
 | Ucapkan           | Hasil                        |
 |--------------------|-------------------------------|
 | `eo`               | Enter / ganti baris           |
-| `haha enter` / `haha ganti baris` / `haha baris baru` | Enter |
-| `haha titik`       | `.`                            |
-| `haha koma`        | `,`                            |
-| `haha tanya` / `haha tanda tanya` | `?`              |
-| `haha seru` / `haha tanda seru`  | `!`               |
-| `haha spasi`       | Space                          |
-| `haha mundur` / `haha backspace` | Backspace        |
-| `haha hapus kata`  | Ctrl+Backspace (hapus 1 kata)  |
-| `haha tab`         | Tab                            |
+| `hh enter` / `hh ganti baris` / `hh baris baru` | Enter |
+| `hh titik`         | `.`                            |
+| `hh koma`          | `,`                            |
+| `hh tanda tanya`   | `?`                            |
+| `hh tanda seru` / `hh seru` | `!`                   |
+| `hh spasi`         | Space                          |
+| `hh mundur` / `hh backspace` | Backspace            |
+| `hh hapus kata`    | Ctrl+Backspace (hapus 1 kata)  |
+| `hh tab`           | Tab                            |
 
 Contoh: *"halo dunia eo"* → mengetik "halo dunia" lalu menekan Enter.
 
-Daftar ini bisa diedit lewat `config.yaml` bagian `voice_commands`.
+Daftar ini bisa diedit lewat Settings (tombol Tambah/Edit/Hapus) atau
+langsung di `config.yaml` bagian `voice_commands`. Pencocokan tidak peka
+huruf besar/kecil, dan tahan terhadap beberapa kebiasaan hasil transkripsi
+ASR: inisial bertitik ("E.O." dibaca sebagai "EO"), spasi ganda, dan kata
+kode 2-kata yang kebetulan terpotong jadi dua chunk streaming berbeda
+(misal "hh" di akhir chunk, "enter" di chunk berikutnya — tetap terdeteksi
+sebagai satu kata kode).
+
+### 4. Fitur dikte otomatis
+
+Beberapa pembersihan diterapkan otomatis sebelum teks diketik (bisa
+dimatikan lewat `config.yaml`):
+
+- **Auto-kapitalisasi** — huruf pertama tiap kalimat baru (setelah titik,
+  tanda seru, tanda tanya, atau Enter) otomatis besar.
+- **Hapus kata gagap** — kata yang tidak sengaja terucap 2x berturut-turut
+  ("saya saya mau") otomatis jadi satu ("saya mau").
+- **Konversi angka** — angka yang diucapkan jadi digit, termasuk format
+  rupiah: *"dua ribu dua puluh lima"* → `2025`, *"lima ribu rupiah"* →
+  `Rp5.000`. Matikan dengan `convert_number_words: false` di
+  `config.yaml` kalau tidak diinginkan.
+
+### 5. Floating window indikator mic
+
+Saat sesi aktif ("Mendengarkan"), muncul jendela kecil melayang di pojok
+kanan bawah menampilkan level mic secara real-time (bar hijau = cukup,
+merah = melewati ambang deteksi, garis oranye = `vad_threshold`). Berguna
+untuk cek langsung apakah mic menangkap suara dengan baik, tanpa menunggu
+hasil transkripsi. Matikan dengan `show_gain_window: false`.
+
+### 6. Undo & auto-stop
+
+- **Undo hotkey** (default **Ctrl+Alt+Z**) — menghapus persis apa yang
+  diketik oleh chunk transkripsi terakhir. Hanya 1 level undo (chunk
+  sebelum itu tidak bisa di-undo lagi).
+- **Auto-stop idle** — kalau mode toggle dibiarkan aktif tanpa ada suara
+  terdeteksi selama `idle_timeout_seconds` (default 60 detik), sesi
+  berhenti otomatis. Mode hold/mouse tidak perlu ini karena berhenti saat
+  tombol dilepas.
+
+### 7. Statistik & log
+
+- Klik kanan ikon tray → **Statistik hari ini...** untuk lihat jumlah
+  chunk diproses, karakter diketik, berapa kali fallback engine terjadi,
+  dan berapa kali undo dipakai (disimpan di `stats.json`, per hari).
+- Setiap hasil transkripsi juga ditulis ke `logs/transcript.log` (bisa
+  dimatikan dengan `log_transcripts: false`) — berguna untuk menelusuri
+  hasil yang salah tanpa harus menonton terminal secara real-time. Kedua
+  file ini berisi isi ucapan kamu, jadi ikut di-gitignore (lokal saja,
+  tidak ter-commit).
+
+### 8. Ketahanan engine (fallback & resiliensi)
+
+- Error sementara (koneksi putus, timeout, rate limit) pada Groq akan
+  di-retry otomatis sebelum dianggap gagal.
+- Kalau engine utama tetap gagal, VoiceType otomatis pindah ke engine
+  fallback (`whisper_small`) agar sesi tidak berhenti total — ikon tray
+  jadi oranye selama fallback aktif, dan di tiap sesi baru VoiceType akan
+  coba balik lagi ke engine pilihan kamu.
+- Mic dikalibrasi otomatis saat startup (hanya menurunkan `vad_threshold`
+  kalau mic ternyata lebih pelan dari setting — tidak pernah menaikkan,
+  supaya deteksi suara tidak pernah berhenti total karena auto-kalibrasi).
 
 ---
 

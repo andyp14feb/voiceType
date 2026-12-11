@@ -19,11 +19,12 @@ def _make_icon(color: str) -> Image.Image:
 
 
 class TrayApp:
-    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings):
+    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings, on_show_stats=None):
         self._on_quit = on_quit
         self._on_switch_engine = on_switch_engine
         self._get_current_engine = get_current_engine
         self._on_open_settings = on_open_settings
+        self._on_show_stats = on_show_stats
 
         engine_items = [
             pystray.MenuItem(
@@ -46,6 +47,7 @@ class TrayApp:
                 pystray.MenuItem("VoiceType", None, enabled=False),
                 pystray.MenuItem("Engine", pystray.Menu(*engine_items)),
                 pystray.MenuItem("Settings...", self._open_settings),
+                pystray.MenuItem("Statistik hari ini...", self._show_stats),
                 pystray.MenuItem("Keluar", self._quit),
             ),
         )
@@ -62,6 +64,10 @@ class TrayApp:
 
     def _open_settings(self, icon, item):
         self._on_open_settings()
+
+    def _show_stats(self, icon, item):
+        if self._on_show_stats:
+            self._on_show_stats()
 
     def _quit(self, *_):
         self._on_quit()

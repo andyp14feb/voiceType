@@ -33,9 +33,14 @@ from voicetype.config import load_config, update_config_value
 from voicetype.engines import build_engine
 from voicetype.audio import LiveRecorder
 from voicetype.commands import parse, split_dangling_prefix, TypeText
+from voicetype.dictation import remove_stutter, apply_capitalization
+from voicetype.numbers_id import convert_number_words
+from voicetype.transcript_log import log_transcript
+from voicetype import stats
 from voicetype.typer import execute, count_typed_chars, undo_chars
 from voicetype.tray import TrayApp
 from voicetype.settings_window import open_settings_window
+from voicetype.gain_window import open_gain_window, close_gain_window
 
 _MOUSE_BUTTONS = {
     "left": mouse.Button.left,
@@ -100,12 +105,14 @@ class VoiceTypeApp:
             on_switch_engine=self.switch_engine,
             get_current_engine=lambda: self.cfg.get("engine"),
             on_open_settings=self.open_settings,
+            on_show_stats=self.show_stats,
         )
         self._quitting = False
         self._engine_lock = threading.Lock()
         self._settings_open = False
         self._hotkey_listener = None
         self._tk_root = None  # created on the main thread in run()
+        self._gain_window = None
 
         self._pressed_mouse_buttons: set = set()
         self._mouse_combo = self._parse_mouse_combo(cfg.get("push_to_talk_mouse_button"))
@@ -125,6 +132,12 @@ class VoiceTypeApp:
         # boundary right before the rest of the phrase ("enter") was
         # said - prepended to the next chunk instead of typed literally.
         self._pending_prefix = ""
+
+        # Whether the next bit of typed text should start with a capital
+        # letter - true at the start of a session and after ".", "!", "?"
+        # or Enter; threaded across chunks of the same session.
+        self._capitalize_next = True
+        self._active_mode = None  # "toggle", "hold", or "mouse" - which control started the current/last session
 
     def _calibrate_mic(self):
         """Records ~1s of ambient silence at startup and, if the mic turns
@@ -184,6 +197,7 @@ class VoiceTypeApp:
             if self.is_recording:
                 self._stop_and_transcribe()
             else:
+                self._active_mode = "toggle"
                 self._start_recording()
 
     # ---- hold mode (walkie-talkie) ----
@@ -224,10 +238,26 @@ class VoiceTypeApp:
     def _start_recording(self):
         self._flush_pending_prefix()
         self._maybe_revert_to_preferred()
+        self._capitalize_next = True
         self.is_recording = True
         self.tray.set_listening(True)
         self.recorder.start()
+        if self.cfg.get("show_gain_window", True) and self._tk_root is not None:
+            self._tk_root.after(0, self._open_gain_window)
         print("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
+
+    def _open_gain_window(self):
+        if self._gain_window is not None:
+            return
+        self._gain_window = open_gain_window(
+            self._tk_root,
+            get_level=lambda: self.recorder.last_rms,
+            get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
+        )
+
+    def _close_gain_window(self):
+        close_gain_window(self._gain_window)
+        self._gain_window = None
 
     def _maybe_revert_to_preferred(self):
         """If we're currently on a fallback engine (not the user's actual
@@ -262,7 +292,28 @@ class VoiceTypeApp:
         self.is_recording = False
         self.tray.set_listening(False)
         self.recorder.stop()  # flushes any trailing in-progress chunk into the queue
+        if self._tk_root is not None:
+            self._tk_root.after(0, self._close_gain_window)
         print("[VoiceType] Berhenti mendengarkan.")
+
+    def _idle_timeout_watchdog(self):
+        """Toggle-mode sessions have no "release to stop" like hold/mouse
+        mode does, so if the user forgets to toggle off (or walks away),
+        a session can keep recording indefinitely. Auto-stop it after a
+        configurable stretch of silence."""
+        while True:
+            time.sleep(2.0)
+            timeout = self.cfg.get("idle_timeout_seconds", 60.0)
+            if not timeout or timeout <= 0:
+                continue
+            with self._lock:
+                if not self.is_recording or self._active_mode != "toggle":
+                    continue
+                idle_for = time.monotonic() - self.recorder.last_loud_time
+                if idle_for < timeout:
+                    continue
+                print(f"[VoiceType] Diam {idle_for:.0f}s, menghentikan sesi otomatis.")
+                self._stop_and_transcribe()
 
     def _chunk_consumer_loop(self):
         """Runs for the lifetime of the app: pulls finished audio chunks and
@@ -305,6 +356,10 @@ class VoiceTypeApp:
             return
 
         print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+        if self.cfg.get("log_transcripts", True):
+            log_transcript(text, self.cfg.get("engine", "?"), duration, elapsed)
+
+        text = remove_stutter(text)
 
         if self._pending_prefix:
             text = f"{self._pending_prefix} {text}"
@@ -314,9 +369,15 @@ class VoiceTypeApp:
         text, dangling_prefix = split_dangling_prefix(text, voice_commands)
         self._pending_prefix = dangling_prefix
 
+        if self.cfg.get("convert_number_words", True):
+            text = convert_number_words(text)
+
         tokens = parse(text, voice_commands)
+        tokens, self._capitalize_next = apply_capitalization(tokens, self._capitalize_next)
         execute(tokens)
         self._last_chunk_char_count = count_typed_chars(tokens)
+        stats.record("chunks", 1)
+        stats.record("chars_typed", self._last_chunk_char_count)
 
     def _flush_pending_prefix(self):
         """Called when a session ends: any text that was held back waiting
@@ -337,6 +398,7 @@ class VoiceTypeApp:
         self._last_chunk_char_count = 0
         print(f"[VoiceType] Undo chunk terakhir ({count} karakter).")
         undo_chars(count)
+        stats.record("undo_count", 1)
 
     def _fallback_engine_once(self) -> bool:
         """Called right after a transcribe() failure. Switches to the
@@ -355,6 +417,7 @@ class VoiceTypeApp:
                 return self.cfg.get("engine") == fallback
 
             print(f"[VoiceType] Engine {current} gagal, fallback otomatis ke {fallback} ...")
+            stats.record("fallback_count", 1)
             self.tray.set_status(f"Fallback ke {fallback}...")
             try:
                 new_engine = build_engine({**self.cfg, "engine": fallback})
@@ -416,6 +479,15 @@ class VoiceTypeApp:
     # thread that runs the Tk mainloop. The tray/hotkey callbacks run on
     # their own threads, so opening the window is scheduled onto the Tk
     # mainloop (running on the main thread, see run()) via root.after().
+
+    def show_stats(self):
+        if self._tk_root is None:
+            return
+        self._tk_root.after(0, self._show_stats_messagebox)
+
+    def _show_stats_messagebox(self):
+        from tkinter import messagebox
+        messagebox.showinfo("VoiceType - Statistik", stats.get_today_summary())
 
     def open_settings(self):
         if self._settings_open or self._tk_root is None:
@@ -487,6 +559,7 @@ class VoiceTypeApp:
         self._print_voice_commands()
 
         threading.Thread(target=self._chunk_consumer_loop, daemon=True).start()
+        threading.Thread(target=self._idle_timeout_watchdog, daemon=True).start()
 
         mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
         mouse_listener.start()

@@ -1,6 +1,12 @@
 # Secrets / local config
 config.yaml
 
+# Transcript log (contains actual speech content)
+logs/
+
+# Usage stats (local-only counters)
+stats.json
+
 # Python
 venv/
 __pycache__/
@@ -12,3 +18,4 @@ __pycache__/
 # PyInstaller build output (regenerate with build.ps1, don't commit ~400MB)
 build/
 dist/
+dist_installer/

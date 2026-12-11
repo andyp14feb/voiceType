@@ -8,6 +8,7 @@ instead of waiting for the whole recording to end.
 """
 import queue
 import threading
+import time
 import numpy as np
 import sounddevice as sd
 
@@ -60,11 +61,25 @@ class LiveRecorder:
         self._capture_thread = None
         self._stop_event = threading.Event()
 
+        # Updated on every ~64ms block while a session is open - read by
+        # the floating gain-indicator window to show a live level, not
+        # just whenever a finished chunk shows up. A plain float write is
+        # fine without a lock: this is just a display value and Python
+        # attribute assignment is atomic.
+        self.last_rms = 0.0
+
+        # Updated whenever a block is loud enough to count as speech -
+        # lets the app auto-stop a toggle-mode session that's been left
+        # running with nobody talking (e.g. the user forgot to toggle
+        # off).
+        self.last_loud_time = time.monotonic()
+
     def _mic_callback(self, indata, frames, time_info, status):
         self._mic_queue.put(indata[:, 0].copy())
 
     def start(self):
         self._stop_event.clear()
+        self.last_loud_time = time.monotonic()
         with self._mic_queue.mutex:
             self._mic_queue.queue.clear()
 
@@ -105,11 +120,13 @@ class LiveRecorder:
                 continue
 
             volume = float(np.sqrt(np.mean(block ** 2)))
+            self.last_rms = volume
             is_loud = volume > self.vad_threshold
 
             if is_loud:
                 started_speaking = True
                 silence_blocks = 0
+                self.last_loud_time = time.monotonic()
                 blocks.append(block)
             elif started_speaking:
                 silence_blocks += 1

@@ -36,6 +36,10 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("chunk_silence_timeout", 0.5)
     cfg.setdefault("chunk_max_seconds", 8.0)
     cfg.setdefault("auto_calibrate_mic", True)
+    cfg.setdefault("show_gain_window", True)
+    cfg.setdefault("convert_number_words", True)
+    cfg.setdefault("log_transcripts", True)
+    cfg.setdefault("idle_timeout_seconds", 60.0)
     return cfg
 
 

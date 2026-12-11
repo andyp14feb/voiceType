@@ -5,11 +5,16 @@ $ErrorActionPreference = "Stop"
 
 venv\Scripts\python.exe -m pip install -r requirements-dev.txt -q
 
+if (-not (Test-Path voicetype\icon.ico)) {
+    venv\Scripts\python.exe generate_icon.py
+}
+
 venv\Scripts\python.exe -m PyInstaller `
   --name VoiceType `
   --onedir `
   --windowed `
   --noconfirm `
+  --icon voicetype\icon.ico `
   --collect-all sounddevice `
   --collect-all pystray `
   --collect-all pynput `
