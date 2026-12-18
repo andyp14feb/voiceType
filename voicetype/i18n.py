@@ -1,0 +1,132 @@
+"""Minimal ID/EN UI translation table for the settings window. Call
+set_language() once (on load, and again whenever the user flips the
+switch) then use t(key) to look text up. Falls back to the key itself
+if either language or key is missing, so a missing translation never
+crashes the UI."""
+
+_STRINGS = {
+    "settings_title": {"id": "VoiceType - Pengaturan", "en": "VoiceType - Settings"},
+    "groq_api_key": {"id": "Groq API key:", "en": "Groq API key:"},
+    "get_my_api_key": {"id": "Ambil API key", "en": "Get my API key"},
+    "openai_api_key": {"id": "OpenAI API key:", "en": "OpenAI API key:"},
+    "openai_model": {"id": "Model OpenAI:", "en": "OpenAI model:"},
+    "openai_compat_url": {"id": "URL OpenAI-compatible:", "en": "OpenAI-compatible URL:"},
+    "openai_compat_key": {"id": "API key OpenAI-compatible:", "en": "OpenAI-compatible API key:"},
+    "openai_compat_model": {"id": "Model OpenAI-compatible:", "en": "OpenAI-compatible model:"},
+    "language_stt": {"id": "Bahasa pengenalan suara:", "en": "Speech-recognition language:"},
+    "chunk_silence_timeout": {
+        "id": "Jeda sebelum teks diketik (detik):",
+        "en": "Pause before text is typed (seconds):",
+    },
+    "chunk_silence_timeout_note": {
+        "id": "Makin kecil = teks muncul makin cepat setelah berhenti bicara sejenak,\n"
+              "tapi makin gampang motong kalimat di jeda natural (koma, mikir sebentar).",
+        "en": "Smaller = text appears faster after a brief pause,\n"
+              "but more likely to cut sentences at a natural pause (comma, thinking).",
+    },
+    "lang_id": {"id": "Indonesia (id)", "en": "Indonesian (id)"},
+    "lang_en": {"id": "English (en)", "en": "English (en)"},
+    "lang_auto": {"id": "Auto-detect (campur, lebih lambat)", "en": "Auto-detect (mixed, slower)"},
+    "toggle_group": {
+        "id": "Mode toggle (tekan sekali mulai, tekan lagi berhenti)",
+        "en": "Toggle mode (press once to start, press again to stop)",
+    },
+    "hold_group": {
+        "id": "Mode hold-to-talk (tahan untuk bicara, lepas = berhenti)",
+        "en": "Hold-to-talk mode (hold to speak, release = stop)",
+    },
+    "keyboard": {"id": "Keyboard:", "en": "Keyboard:"},
+    "keyboard_undo": {"id": "Keyboard (undo chunk terakhir):", "en": "Keyboard (undo last chunk):"},
+    "mouse": {"id": "Mouse:", "en": "Mouse:"},
+    "assign": {"id": "Assign", "en": "Assign"},
+    "not_set": {"id": "(belum di-set)", "en": "(not set)"},
+    "assign_note": {
+        "id": "Klik \"Assign\" lalu langsung tekan tombol/klik yang diinginkan (tidak perlu diketik).\n"
+              "Semua perubahan di atas langsung aktif tanpa restart app.",
+        "en": "Click \"Assign\" then press the key/click you want directly (no typing needed).\n"
+              "All changes above take effect immediately, no app restart needed.",
+    },
+    "cleanup_newline": {
+        "id": "Enter otomatis tiap mulai bicara baru (push-to-talk/hotkey)",
+        "en": "Auto Enter every time a new speaking session starts (push-to-talk/hotkey)",
+    },
+    "cleanup_stutter": {
+        "id": "Hapus kata yang terucap gagap/berulang (\"saya saya\" -> \"saya\")",
+        "en": "Remove stuttered/repeated words (\"I I\" -> \"I\")",
+    },
+    "cleanup_numbers": {
+        "id": "Konversi angka yang diucapkan jadi digit (\"dua ribu\" -> \"2000\")",
+        "en": "Convert spoken numbers to digits (\"two thousand\" -> \"2000\")",
+    },
+    "llm_result": {"id": "Hasil teks:", "en": "Text result:"},
+    "llm_original": {"id": "Teks asli (original)", "en": "Original text"},
+    "llm_paraphrase": {"id": "Parafrase (LLM)", "en": "Paraphrase (LLM)"},
+    "llm_prompt": {"id": "Prompt parafrase:", "en": "Paraphrase prompt:"},
+    "llm_note": {
+        "id": "Parafrase memakai url/apikey/model OpenAI-compatible di atas.",
+        "en": "Paraphrasing uses the OpenAI-compatible url/apikey/model above.",
+    },
+    "voice_commands": {"id": "Kata kode suara:", "en": "Voice command words:"},
+    "add": {"id": "Tambah", "en": "Add"},
+    "edit": {"id": "Edit", "en": "Edit"},
+    "remove": {"id": "Hapus", "en": "Remove"},
+    "cmd_note": {
+        "id": "Tambah/Edit/Hapus di atas hanya mengubah daftar di layar ini -\n"
+              "klik \"Simpan semua pengaturan\" di bawah supaya benar-benar tersimpan.",
+        "en": "Add/Edit/Remove above only change the on-screen list -\n"
+              "click \"Save all settings\" below to actually save them.",
+    },
+    "cmd_dialog_title": {"id": "Kata kode suara", "en": "Voice command word"},
+    "cmd_phrase_label": {"id": "Ucapkan (phrase):", "en": "Say (phrase):"},
+    "cmd_action_label": {
+        "id": "Aksi (contoh: enter, ., ,, ?, !, space,\nbackspace, tab, ctrl+backspace):",
+        "en": "Action (e.g.: enter, ., ,, ?, !, space,\nbackspace, tab, ctrl+backspace):",
+    },
+    "ok": {"id": "OK", "en": "OK"},
+    "cancel": {"id": "Batal", "en": "Cancel"},
+    "cmd_empty_error": {
+        "id": "Phrase dan aksi tidak boleh kosong.",
+        "en": "Phrase and action must not be empty.",
+    },
+    "save_all": {"id": "Simpan semua pengaturan", "en": "Save all settings"},
+    "cancel_no_save": {"id": "Batal (tutup tanpa simpan)", "en": "Cancel (close without saving)"},
+    "save_failed": {"id": "Gagal menyimpan: {error}", "en": "Failed to save: {error}"},
+    "export_settings": {"id": "Export Settings...", "en": "Export Settings..."},
+    "import_settings": {"id": "Import Settings...", "en": "Import Settings..."},
+    "export_title": {"id": "Export config", "en": "Export config"},
+    "import_title": {"id": "Import config", "en": "Import config"},
+    "yaml_filter": {"id": "YAML", "en": "YAML"},
+    "all_files_filter": {"id": "Semua file", "en": "All files"},
+    "export_done": {
+        "id": "Config diexport ke {dest}.\n\nFile ini berisi API key kamu - simpan dengan aman.",
+        "en": "Config exported to {dest}.\n\nThis file contains your API keys - keep it safe.",
+    },
+    "export_failed": {"id": "Gagal export: {error}", "en": "Failed to export: {error}"},
+    "import_confirm": {
+        "id": "Ini akan menimpa config.yaml saat ini. Lanjutkan?\n\n"
+              "Aplikasi perlu di-restart setelah ini agar semua pengaturan terpakai.",
+        "en": "This will overwrite the current config.yaml. Continue?\n\n"
+              "The app needs to be restarted afterwards for all settings to take effect.",
+    },
+    "import_done": {"id": "Config diimport. Silakan restart VoiceType.", "en": "Config imported. Please restart VoiceType."},
+    "import_failed": {"id": "Gagal import: {error}", "en": "Failed to import: {error}"},
+}
+
+_current_language = "id"
+
+
+def set_language(lang: str) -> None:
+    global _current_language
+    _current_language = lang if lang in ("id", "en") else "id"
+
+
+def get_language() -> str:
+    return _current_language
+
+
+def t(key: str, **kwargs) -> str:
+    entry = _STRINGS.get(key)
+    if entry is None:
+        return key
+    text = entry.get(_current_language, entry.get("id", key))
+    return text.format(**kwargs) if kwargs else text

@@ -25,6 +25,10 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("engine", "whisper_small")
     cfg.setdefault("groq_api_key", "")
     cfg.setdefault("openai_api_key", "")
+    cfg.setdefault("openai_model", "whisper-1")
+    cfg.setdefault("openai_compat_url", "")
+    cfg.setdefault("openai_compat_api_key", "")
+    cfg.setdefault("openai_compat_model", "")
     cfg.setdefault("language", "id")
     cfg.setdefault("hotkey", "<ctrl>+<alt>+v")
     cfg.setdefault("undo_hotkey", "<ctrl>+<alt>+z")
@@ -34,7 +38,7 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("voice_commands", {})
     cfg.setdefault("vad_threshold", 0.002)
     cfg.setdefault("min_speech_rms", 0.0015)
-    cfg.setdefault("chunk_silence_timeout", 0.5)
+    cfg.setdefault("chunk_silence_timeout", 0.3)
     cfg.setdefault("chunk_max_seconds", 8.0)
     cfg.setdefault("auto_calibrate_mic", True)
     cfg.setdefault("show_gain_window", True)
@@ -42,7 +46,18 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("remove_stutter_words", True)
     cfg.setdefault("newline_between_sessions", True)
     cfg.setdefault("log_transcripts", True)
+    cfg.setdefault("log_view_lines", 100)
+    cfg.setdefault("log_max_lines", 30_000)
+    cfg.setdefault("log_keep_lines", 10_000)
+    cfg.setdefault("ui_language", "id")  # "id" | "en" - settings window UI language
     cfg.setdefault("idle_timeout_seconds", 60.0)
+    cfg.setdefault("llm_mode", "original")  # "original" | "paraphrase"
+    cfg.setdefault(
+        "llm_paraphrase_prompt",
+        "Parafrase teks berikut agar lebih rapi dan natural, tanpa mengubah "
+        "makna, dan balas HANYA dengan hasil parafrasenya (tanpa penjelasan "
+        "tambahan):",
+    )
     return cfg
 
 

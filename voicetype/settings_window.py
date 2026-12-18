@@ -4,23 +4,26 @@ Runs as a Toplevel on the app's single persistent Tk root (see main.py) -
 Tkinter is not thread-safe, so this must only ever be built/touched from
 the thread running that root's mainloop.
 """
+import os
 import shutil
+import sys
 import tkinter as tk
 import webbrowser
 from tkinter import ttk, messagebox, filedialog
 
 from .config import update_config_value, update_voice_commands, DEFAULT_CONFIG_PATH
 from .key_capture import capture_hotkey_combo, capture_single_key, capture_mouse_combo
+from .version import VERSION
+from .i18n import t, set_language, get_language
 
 GROQ_API_KEY_URL = "https://console.groq.com/keys"
 OPENAI_API_KEY_URL = "https://platform.openai.com/api-keys"
 
-_LANGUAGE_OPTIONS = {
-    "Indonesia (id)": "id",
-    "English (en)": "en",
-    "Auto-detect (campur, lebih lambat)": None,
-}
-_LANGUAGE_LABELS = {v: k for k, v in _LANGUAGE_OPTIONS.items()}
+if getattr(sys, "frozen", False):
+    _BASE_DIR = os.path.dirname(sys.executable)
+else:
+    _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_LOGO_PATH = os.path.join(_BASE_DIR, "voicetype", "icon.ico")
 
 
 def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
@@ -28,42 +31,136 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     is called (on the Tk thread) after the user clicks Save, with the dict
     of changed {key: value} pairs. Returns immediately (non-blocking) -
     the window closes itself on Save/Cancel/X."""
+    set_language(cfg.get("ui_language", "id"))
+
+    _LLM_MODE_OPTIONS = {t("llm_original"): "original", t("llm_paraphrase"): "paraphrase"}
+    _LLM_MODE_LABELS = {v: k for k, v in _LLM_MODE_OPTIONS.items()}
+    _LANGUAGE_OPTIONS = {
+        t("lang_id"): "id",
+        t("lang_en"): "en",
+        t("lang_auto"): None,
+    }
+    _LANGUAGE_LABELS = {v: k for k, v in _LANGUAGE_OPTIONS.items()}
+
     top = tk.Toplevel(parent_root)
-    top.title("VoiceType - Settings")
-    top.resizable(False, False)
+    top.title(f"{t('settings_title')} (v{VERSION})")
+    top.resizable(False, True)
     top.attributes("-topmost", True)
 
     pad = {"padx": 10, "pady": 6}
 
-    frame = ttk.Frame(top)
-    frame.pack(fill="both", expand=True)
+    # ---- Scrollable body: a Canvas + vertical Scrollbar holding `frame`,
+    # so the window grows sideways instead of endlessly downward. ----
 
-    row = 0
+    outer = ttk.Frame(top)
+    outer.pack(fill="both", expand=True)
 
-    ttk.Label(frame, text="Groq API key:").grid(row=row, column=0, sticky="w", **pad)
+    canvas = tk.Canvas(outer, highlightthickness=0)
+    vscroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=vscroll.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    vscroll.pack(side="right", fill="y")
+
+    frame = ttk.Frame(canvas)
+    frame_window = canvas.create_window((0, 0), window=frame, anchor="nw")
+
+    def _on_frame_configure(event=None):
+        canvas.configure(scrollregion=canvas.bbox("all"))
+
+    def _on_canvas_configure(event):
+        canvas.itemconfig(frame_window, width=event.width)
+
+    frame.bind("<Configure>", _on_frame_configure)
+    canvas.bind("<Configure>", _on_canvas_configure)
+
+    def _on_mousewheel(event):
+        canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+    canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+    def _fit_window_height():
+        top.update_idletasks()
+        screen_h = top.winfo_screenheight()
+        desired_h = min(frame.winfo_reqheight() + 20, int(screen_h * 0.85))
+        desired_w = frame.winfo_reqwidth() + vscroll.winfo_reqwidth() + 4
+        top.geometry(f"{desired_w}x{desired_h}")
+
+    top.after(0, _fit_window_height)
+
+    # ---- Top bar: logo + ID/EN language switch, top-right ----
+
+    top_bar = ttk.Frame(frame)
+    top_bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(8, 0))
+    top_bar.columnconfigure(0, weight=1)
+
+    try:
+        from PIL import Image, ImageTk
+        _logo_img = ImageTk.PhotoImage(Image.open(_LOGO_PATH).resize((24, 24)))
+        logo_label = ttk.Label(top_bar, image=_logo_img)
+        logo_label.image = _logo_img  # keep a reference alive
+        logo_label.grid(row=0, column=1, sticky="e", padx=(0, 6))
+    except Exception:
+        pass
+
+    def on_switch_language():
+        new_lang = "en" if get_language() == "id" else "id"
+        try:
+            update_config_value("ui_language", new_lang)
+        except OSError:
+            pass
+        cfg["ui_language"] = new_lang
+        top.destroy()
+        open_settings_window(parent_root, cfg, on_saved)
+
+    switch_label = "EN" if get_language() == "id" else "ID"
+    ttk.Button(top_bar, text=switch_label, width=4, command=on_switch_language).grid(row=0, column=2, sticky="e")
+
+    row = 1
+
+    ttk.Label(frame, text=t("groq_api_key")).grid(row=row, column=0, sticky="w", **pad)
     groq_cell = ttk.Frame(frame)
     groq_cell.grid(row=row, column=1, sticky="w", **pad)
     groq_key_var = tk.StringVar(value=cfg.get("groq_api_key", ""))
     ttk.Entry(groq_cell, textvariable=groq_key_var, width=22, show="*").pack(side="left")
     ttk.Button(
-        groq_cell, text="Get my API key",
+        groq_cell, text=t("get_my_api_key"),
         command=lambda: webbrowser.open(GROQ_API_KEY_URL),
     ).pack(side="left", padx=(6, 0))
     row += 1
 
-    ttk.Label(frame, text="OpenAI API key:").grid(row=row, column=0, sticky="w", **pad)
+    ttk.Label(frame, text=t("openai_api_key")).grid(row=row, column=0, sticky="w", **pad)
     openai_cell = ttk.Frame(frame)
     openai_cell.grid(row=row, column=1, sticky="w", **pad)
     openai_key_var = tk.StringVar(value=cfg.get("openai_api_key", ""))
     ttk.Entry(openai_cell, textvariable=openai_key_var, width=22, show="*").pack(side="left")
     ttk.Button(
-        openai_cell, text="Get my API key",
+        openai_cell, text=t("get_my_api_key"),
         command=lambda: webbrowser.open(OPENAI_API_KEY_URL),
     ).pack(side="left", padx=(6, 0))
     row += 1
 
-    ttk.Label(frame, text="Bahasa:").grid(row=row, column=0, sticky="w", **pad)
-    current_lang_label = _LANGUAGE_LABELS.get(cfg.get("language"), "Indonesia (id)")
+    ttk.Label(frame, text=t("openai_model")).grid(row=row, column=0, sticky="w", **pad)
+    openai_model_var = tk.StringVar(value=cfg.get("openai_model", "whisper-1"))
+    ttk.Entry(frame, textvariable=openai_model_var, width=32).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(frame, text=t("openai_compat_url")).grid(row=row, column=0, sticky="w", **pad)
+    compat_url_var = tk.StringVar(value=cfg.get("openai_compat_url", ""))
+    ttk.Entry(frame, textvariable=compat_url_var, width=32).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(frame, text=t("openai_compat_key")).grid(row=row, column=0, sticky="w", **pad)
+    compat_key_var = tk.StringVar(value=cfg.get("openai_compat_api_key", ""))
+    ttk.Entry(frame, textvariable=compat_key_var, width=32, show="*").grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(frame, text=t("openai_compat_model")).grid(row=row, column=0, sticky="w", **pad)
+    compat_model_var = tk.StringVar(value=cfg.get("openai_compat_model", ""))
+    ttk.Entry(frame, textvariable=compat_model_var, width=32).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(frame, text=t("language_stt")).grid(row=row, column=0, sticky="w", **pad)
+    current_lang_label = _LANGUAGE_LABELS.get(cfg.get("language"), t("lang_id"))
     lang_var = tk.StringVar(value=current_lang_label)
     ttk.Combobox(
         frame, textvariable=lang_var, values=list(_LANGUAGE_OPTIONS.keys()),
@@ -71,15 +168,29 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ).grid(row=row, column=1, **pad)
     row += 1
 
-    # ---- Assign-by-action fields (hotkey / hold-key / hold-mouse) ----
+    ttk.Label(frame, text=t("chunk_silence_timeout")).grid(row=row, column=0, sticky="w", **pad)
+    chunk_silence_var = tk.StringVar(value=str(cfg.get("chunk_silence_timeout", 0.3)))
+    ttk.Entry(frame, textvariable=chunk_silence_var, width=10).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
 
-    def _assign_row(label_text, initial_value, capture_fn):
-        nonlocal row
-        ttk.Label(frame, text=label_text).grid(row=row, column=0, sticky="w", **pad)
-        var = tk.StringVar(value=initial_value or "(belum di-set)")
+    chunk_silence_note = ttk.Label(
+        frame,
+        text=t("chunk_silence_timeout_note"),
+        foreground="gray",
+        justify="left",
+    )
+    chunk_silence_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
 
-        cell = ttk.Frame(frame)
-        cell.grid(row=row, column=1, sticky="w", **pad)
+    # ---- Assign-by-action fields, grouped: toggle mode vs hold-to-talk mode,
+    # each split into keyboard / mouse ----
+
+    def _assign_row(container, label_text, initial_value, capture_fn, grid_row):
+        ttk.Label(container, text=label_text).grid(row=grid_row, column=0, sticky="w", **pad)
+        var = tk.StringVar(value=initial_value or t("not_set"))
+
+        cell = ttk.Frame(container)
+        cell.grid(row=grid_row, column=1, sticky="w", **pad)
         entry = ttk.Entry(cell, textvariable=var, width=22, state="readonly")
         entry.pack(side="left")
 
@@ -88,19 +199,24 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
             if captured:
                 var.set(captured)
 
-        ttk.Button(cell, text="Assign", command=on_assign).pack(side="left", padx=(6, 0))
-        row += 1
+        ttk.Button(cell, text=t("assign"), command=on_assign).pack(side="left", padx=(6, 0))
         return var
 
-    hotkey_var = _assign_row("Hotkey toggle:", cfg.get("hotkey", "<ctrl>+<alt>+v"), capture_hotkey_combo)
-    undo_hotkey_var = _assign_row("Hotkey undo chunk terakhir:", cfg.get("undo_hotkey", "<ctrl>+<alt>+z"), capture_hotkey_combo)
-    hold_key_var = _assign_row("Tahan tombol (hold-to-talk):", cfg.get("push_to_talk_key"), capture_single_key)
-    hold_mouse_var = _assign_row("Tahan klik mouse (hold-to-talk):", cfg.get("push_to_talk_mouse_button"), capture_mouse_combo)
+    toggle_group = ttk.LabelFrame(frame, text=t("toggle_group"))
+    toggle_group.grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    hotkey_var = _assign_row(toggle_group, t("keyboard"), cfg.get("hotkey", "<ctrl>+<alt>+v"), capture_hotkey_combo, 0)
+    undo_hotkey_var = _assign_row(toggle_group, t("keyboard_undo"), cfg.get("undo_hotkey", "<ctrl>+<alt>+z"), capture_hotkey_combo, 1)
+    row += 1
+
+    hold_group = ttk.LabelFrame(frame, text=t("hold_group"))
+    hold_group.grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(6, 0))
+    hold_key_var = _assign_row(hold_group, t("keyboard"), cfg.get("push_to_talk_key"), capture_single_key, 0)
+    hold_mouse_var = _assign_row(hold_group, t("mouse"), cfg.get("push_to_talk_mouse_button"), capture_mouse_combo, 1)
+    row += 1
 
     note = ttk.Label(
         frame,
-        text="Klik \"Assign\" lalu langsung tekan tombol/klik yang diinginkan (tidak perlu diketik).\n"
-             "Semua perubahan di atas langsung aktif tanpa restart app.",
+        text=t("assign_note"),
         foreground="gray",
         justify="left",
     )
@@ -114,23 +230,52 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
 
     newline_var = tk.BooleanVar(value=cfg.get("newline_between_sessions", True))
     ttk.Checkbutton(
-        frame, text="Enter otomatis tiap mulai bicara baru (push-to-talk/hotkey)",
+        frame, text=t("cleanup_newline"),
         variable=newline_var,
     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
     stutter_var = tk.BooleanVar(value=cfg.get("remove_stutter_words", True))
     ttk.Checkbutton(
-        frame, text="Hapus kata yang terucap gagap/berulang (\"saya saya\" -> \"saya\")",
+        frame, text=t("cleanup_stutter"),
         variable=stutter_var,
     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
     numbers_var = tk.BooleanVar(value=cfg.get("convert_number_words", True))
     ttk.Checkbutton(
-        frame, text="Konversi angka yang diucapkan jadi digit (\"dua ribu\" -> \"2000\")",
+        frame, text=t("cleanup_numbers"),
         variable=numbers_var,
     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
+    # ---- LLM paraphrase toggle + prompt ----
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    ttk.Label(frame, text=t("llm_result")).grid(row=row, column=0, sticky="w", **pad)
+    current_llm_label = _LLM_MODE_LABELS.get(cfg.get("llm_mode", "original"), t("llm_original"))
+    llm_mode_var = tk.StringVar(value=current_llm_label)
+    ttk.Combobox(
+        frame, textvariable=llm_mode_var, values=list(_LLM_MODE_OPTIONS.keys()),
+        state="readonly", width=29,
+    ).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(frame, text=t("llm_prompt")).grid(row=row, column=0, sticky="nw", **pad)
+    prompt_text = tk.Text(frame, width=40, height=4, wrap="word")
+    prompt_text.insert("1.0", cfg.get("llm_paraphrase_prompt", ""))
+    prompt_text.grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    llm_note = ttk.Label(
+        frame,
+        text=t("llm_note"),
+        foreground="gray",
+        justify="left",
+    )
+    llm_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
     # ---- Voice commands editor (kata kode suara -> aksi) ----
@@ -140,7 +285,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
     row += 1
 
-    ttk.Label(frame, text="Kata kode suara:").grid(row=row, column=0, sticky="nw", **pad)
+    ttk.Label(frame, text=t("voice_commands")).grid(row=row, column=0, sticky="nw", **pad)
 
     cmd_cell = ttk.Frame(frame)
     cmd_cell.grid(row=row, column=1, sticky="w", **pad)
@@ -162,16 +307,16 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         """Small blocking dialog to type a phrase and its action. Returns
         (phrase, action) or None if cancelled."""
         dlg = tk.Toplevel(top)
-        dlg.title("Kata kode suara")
+        dlg.title(t("cmd_dialog_title"))
         dlg.resizable(False, False)
         dlg.transient(top)
         dlg.attributes("-topmost", True)
 
-        ttk.Label(dlg, text="Ucapkan (phrase):").grid(row=0, column=0, sticky="w", padx=8, pady=6)
+        ttk.Label(dlg, text=t("cmd_phrase_label")).grid(row=0, column=0, sticky="w", padx=8, pady=6)
         phrase_var = tk.StringVar(value=initial_phrase)
         ttk.Entry(dlg, textvariable=phrase_var, width=28).grid(row=0, column=1, padx=8, pady=6)
 
-        ttk.Label(dlg, text="Aksi (contoh: enter, ., ,, ?, !, space,\nbackspace, tab, ctrl+backspace):").grid(
+        ttk.Label(dlg, text=t("cmd_action_label")).grid(
             row=1, column=0, sticky="w", padx=8, pady=6
         )
         action_var = tk.StringVar(value=initial_action)
@@ -183,7 +328,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
             phrase = phrase_var.get().strip().lower()
             action = action_var.get().strip()
             if not phrase or not action:
-                messagebox.showerror("VoiceType", "Phrase dan aksi tidak boleh kosong.", parent=dlg)
+                messagebox.showerror("VoiceType", t("cmd_empty_error"), parent=dlg)
                 return
             result["phrase"] = phrase
             result["action"] = action
@@ -191,8 +336,8 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
 
         btn_row = ttk.Frame(dlg)
         btn_row.grid(row=2, column=0, columnspan=2, pady=8)
-        ttk.Button(btn_row, text="OK", command=on_ok).pack(side="left", padx=5)
-        ttk.Button(btn_row, text="Batal", command=dlg.destroy).pack(side="left", padx=5)
+        ttk.Button(btn_row, text=t("ok"), command=on_ok).pack(side="left", padx=5)
+        ttk.Button(btn_row, text=t("cancel"), command=dlg.destroy).pack(side="left", padx=5)
 
         dlg.lift()
         dlg.focus_force()
@@ -227,9 +372,21 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         del commands[phrase]
         _refresh_cmd_listbox()
 
-    ttk.Button(cmd_btns, text="Tambah", command=on_add_cmd).pack(fill="x", pady=2)
-    ttk.Button(cmd_btns, text="Edit", command=on_edit_cmd).pack(fill="x", pady=2)
-    ttk.Button(cmd_btns, text="Hapus", command=on_remove_cmd).pack(fill="x", pady=2)
+    ttk.Button(cmd_btns, text=t("add"), command=on_add_cmd).pack(fill="x", pady=2)
+    ttk.Button(cmd_btns, text=t("edit"), command=on_edit_cmd).pack(fill="x", pady=2)
+    ttk.Button(cmd_btns, text=t("remove"), command=on_remove_cmd).pack(fill="x", pady=2)
+    row += 1
+
+    cmd_note = ttk.Label(
+        frame,
+        text=t("cmd_note"),
+        foreground="gray",
+        justify="left",
+    )
+    cmd_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
     row += 1
 
     button_frame = ttk.Frame(frame)
@@ -246,26 +403,52 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if new_openai_key != (cfg.get("openai_api_key") or ""):
             changed["openai_api_key"] = new_openai_key
 
+        new_openai_model = openai_model_var.get().strip()
+        if new_openai_model != (cfg.get("openai_model") or "whisper-1"):
+            changed["openai_model"] = new_openai_model or "whisper-1"
+
+        new_compat_url = compat_url_var.get().strip()
+        if new_compat_url != (cfg.get("openai_compat_url") or ""):
+            changed["openai_compat_url"] = new_compat_url
+
+        new_compat_key = compat_key_var.get().strip()
+        if new_compat_key != (cfg.get("openai_compat_api_key") or ""):
+            changed["openai_compat_api_key"] = new_compat_key
+
+        new_compat_model = compat_model_var.get().strip()
+        if new_compat_model != (cfg.get("openai_compat_model") or ""):
+            changed["openai_compat_model"] = new_compat_model
+
         new_lang = _LANGUAGE_OPTIONS[lang_var.get()]
         if new_lang != cfg.get("language"):
             changed["language"] = new_lang
 
+        try:
+            new_chunk_silence = float(chunk_silence_var.get().strip())
+            if new_chunk_silence <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("VoiceType", t("save_failed", error=t("chunk_silence_timeout")), parent=top)
+            return
+        if new_chunk_silence != cfg.get("chunk_silence_timeout", 0.3):
+            changed["chunk_silence_timeout"] = new_chunk_silence
+
         new_hotkey = hotkey_var.get().strip()
-        if new_hotkey and new_hotkey != "(belum di-set)" and new_hotkey != cfg.get("hotkey"):
+        if new_hotkey and new_hotkey != t("not_set") and new_hotkey != cfg.get("hotkey"):
             changed["hotkey"] = new_hotkey
 
         new_undo_hotkey = undo_hotkey_var.get().strip()
-        new_undo_hotkey = None if new_undo_hotkey in ("", "(belum di-set)") else new_undo_hotkey
+        new_undo_hotkey = None if new_undo_hotkey in ("", t("not_set")) else new_undo_hotkey
         if new_undo_hotkey != cfg.get("undo_hotkey"):
             changed["undo_hotkey"] = new_undo_hotkey
 
         new_hold_key = hold_key_var.get().strip()
-        new_hold_key = None if new_hold_key in ("", "(belum di-set)") else new_hold_key
+        new_hold_key = None if new_hold_key in ("", t("not_set")) else new_hold_key
         if new_hold_key != cfg.get("push_to_talk_key"):
             changed["push_to_talk_key"] = new_hold_key
 
         new_hold_mouse = hold_mouse_var.get().strip()
-        new_hold_mouse = None if new_hold_mouse in ("", "(belum di-set)") else new_hold_mouse
+        new_hold_mouse = None if new_hold_mouse in ("", t("not_set")) else new_hold_mouse
         if new_hold_mouse != cfg.get("push_to_talk_mouse_button"):
             changed["push_to_talk_mouse_button"] = new_hold_mouse
 
@@ -281,6 +464,14 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if new_numbers != cfg.get("convert_number_words", True):
             changed["convert_number_words"] = new_numbers
 
+        new_llm_mode = _LLM_MODE_OPTIONS[llm_mode_var.get()]
+        if new_llm_mode != cfg.get("llm_mode", "original"):
+            changed["llm_mode"] = new_llm_mode
+
+        new_prompt = prompt_text.get("1.0", "end").rstrip("\n")
+        if new_prompt != (cfg.get("llm_paraphrase_prompt") or ""):
+            changed["llm_paraphrase_prompt"] = new_prompt
+
         if commands != cfg.get("voice_commands", {}):
             changed["voice_commands"] = dict(commands)
 
@@ -291,58 +482,57 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
                 else:
                     update_config_value(key, value)
         except Exception as e:
-            messagebox.showerror("VoiceType", f"Gagal menyimpan: {e}", parent=top)
+            messagebox.showerror("VoiceType", t("save_failed", error=e), parent=top)
             return
 
         top.destroy()
         if changed:
             on_saved(changed)
 
-    ttk.Button(button_frame, text="Simpan", command=on_save).pack(side="left", padx=5)
-    ttk.Button(button_frame, text="Batal", command=top.destroy).pack(side="left", padx=5)
+    ttk.Button(button_frame, text=t("save_all"), command=on_save).pack(side="left", padx=5)
+    ttk.Button(button_frame, text=t("cancel_no_save"), command=top.destroy).pack(side="left", padx=5)
 
     def on_export():
         dest = filedialog.asksaveasfilename(
-            parent=top, title="Export config",
+            parent=top, title=t("export_title"),
             defaultextension=".yaml", initialfile="voicetype_config_backup.yaml",
-            filetypes=[("YAML", "*.yaml"), ("Semua file", "*.*")],
+            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
         )
         if not dest:
             return
         try:
             shutil.copy(DEFAULT_CONFIG_PATH, dest)
             messagebox.showinfo(
-                "VoiceType", f"Config diexport ke {dest}.\n\nFile ini berisi API key kamu - simpan dengan aman.",
+                "VoiceType", t("export_done", dest=dest),
                 parent=top,
             )
         except OSError as e:
-            messagebox.showerror("VoiceType", f"Gagal export: {e}", parent=top)
+            messagebox.showerror("VoiceType", t("export_failed", error=e), parent=top)
 
     def on_import():
         src = filedialog.askopenfilename(
-            parent=top, title="Import config",
-            filetypes=[("YAML", "*.yaml"), ("Semua file", "*.*")],
+            parent=top, title=t("import_title"),
+            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
         )
         if not src:
             return
         if not messagebox.askyesno(
             "VoiceType",
-            "Ini akan menimpa config.yaml saat ini. Lanjutkan?\n\n"
-            "Aplikasi perlu di-restart setelah ini agar semua pengaturan terpakai.",
+            t("import_confirm"),
             parent=top,
         ):
             return
         try:
             shutil.copy(src, DEFAULT_CONFIG_PATH)
-            messagebox.showinfo("VoiceType", "Config diimport. Silakan restart VoiceType.", parent=top)
+            messagebox.showinfo("VoiceType", t("import_done"), parent=top)
             top.destroy()
         except OSError as e:
-            messagebox.showerror("VoiceType", f"Gagal import: {e}", parent=top)
+            messagebox.showerror("VoiceType", t("import_failed", error=e), parent=top)
 
     io_frame = ttk.Frame(frame)
     io_frame.grid(row=row + 1, column=0, columnspan=2, pady=(0, 10))
-    ttk.Button(io_frame, text="Export Settings...", command=on_export).pack(side="left", padx=5)
-    ttk.Button(io_frame, text="Import Settings...", command=on_import).pack(side="left", padx=5)
+    ttk.Button(io_frame, text=t("export_settings"), command=on_export).pack(side="left", padx=5)
+    ttk.Button(io_frame, text=t("import_settings"), command=on_import).pack(side="left", padx=5)
 
     top.lift()
     top.focus_force()

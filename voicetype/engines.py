@@ -101,14 +101,30 @@ class GroqCloudEngine(_OpenAICompatibleEngine):
 class OpenAIWhisperEngine(_OpenAICompatibleEngine):
     """OpenAI's own Whisper API. Needs internet + API key (paid, no free tier)."""
 
-    def __init__(self, api_key: str, language: str | None = None):
+    def __init__(self, api_key: str, model: str = "whisper-1", language: str | None = None):
         super().__init__(
             api_key,
             api_url="https://api.openai.com/v1/audio/transcriptions",
-            model="whisper-1",
+            model=model or "whisper-1",
             language=language,
             provider_label="OpenAI",
             key_hint="buat di https://platform.openai.com/api-keys",
+        )
+
+
+class OpenAICompatibleEngine(_OpenAICompatibleEngine):
+    """Any self-hosted or third-party API that mirrors OpenAI's
+    /audio/transcriptions endpoint shape, with user-supplied URL/key/model
+    (e.g. a local whisper.cpp server, Azure OpenAI, OpenRouter, etc.)."""
+
+    def __init__(self, api_key: str, api_url: str, model: str, language: str | None = None):
+        super().__init__(
+            api_key,
+            api_url=api_url,
+            model=model,
+            language=language,
+            provider_label="OpenAI-compatible",
+            key_hint="isi url/apikey/model di Settings",
         )
 
 
@@ -134,8 +150,19 @@ def build_engine(cfg: dict):
     if engine_name == "groq":
         return GroqCloudEngine(api_key=cfg.get("groq_api_key", ""), language=language)
     if engine_name == "openai":
-        return OpenAIWhisperEngine(api_key=cfg.get("openai_api_key", ""), language=language)
+        return OpenAIWhisperEngine(
+            api_key=cfg.get("openai_api_key", ""),
+            model=cfg.get("openai_model", "whisper-1"),
+            language=language,
+        )
+    if engine_name == "openai_compatible":
+        return OpenAICompatibleEngine(
+            api_key=cfg.get("openai_compat_api_key", ""),
+            api_url=cfg.get("openai_compat_url", ""),
+            model=cfg.get("openai_compat_model", ""),
+            language=language,
+        )
 
     raise ValueError(
-        f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | groq | openai"
+        f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | groq | openai | openai_compatible"
     )

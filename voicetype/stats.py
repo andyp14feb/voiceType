@@ -51,7 +51,23 @@ def get_today_summary() -> str:
     return (
         f"Statistik hari ini ({_today_key()}):\n"
         f"- Chunk diproses: {day.get('chunks', 0)}\n"
+        f"- Kata diketik: {day.get('words_typed', 0)}\n"
         f"- Karakter diketik: {day.get('chars_typed', 0)}\n"
         f"- Fallback engine terjadi: {day.get('fallback_count', 0)}\n"
         f"- Undo dipakai: {day.get('undo_count', 0)}"
     )
+
+
+def get_today_stats() -> dict:
+    """Returns today's raw counters (chunks, words_typed, chars_typed,
+    fallback_count, undo_count), defaulting missing ones to 0 - for the
+    gain window's live mini-summary."""
+    data = _load()
+    day = data.get(_today_key(), {})
+    return {
+        "chunks": day.get("chunks", 0),
+        "words_typed": day.get("words_typed", 0),
+        "chars_typed": day.get("chars_typed", 0),
+        "fallback_count": day.get("fallback_count", 0),
+        "undo_count": day.get("undo_count", 0),
+    }

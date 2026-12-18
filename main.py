@@ -35,11 +35,13 @@ from voicetype.audio import LiveRecorder
 from voicetype.commands import parse, split_dangling_prefix, TypeText, PressKey
 from voicetype.dictation import remove_stutter, apply_capitalization
 from voicetype.numbers_id import convert_number_words
+from voicetype import llm
+from voicetype.app_log import log, configure_rotation
 from voicetype.transcript_log import log_transcript
 from voicetype import stats
 from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
-from voicetype.tray import TrayApp
+from voicetype.tray import TrayApp, ENGINE_LABELS
 from voicetype.settings_window import open_settings_window
 from voicetype.gain_window import open_gain_window, close_gain_window
 
@@ -89,9 +91,9 @@ class VoiceTypeApp:
         self.is_recording = False
         self._lock = threading.Lock()
 
-        print(f"[VoiceType] Memuat engine: {cfg['engine']} ...")
+        log(f"[VoiceType] Memuat engine: {cfg['engine']} ...")
         self.engine = build_engine(cfg)
-        print("[VoiceType] Engine siap.")
+        log("[VoiceType] Engine siap.")
 
         if cfg.get("auto_calibrate_mic", True):
             self._calibrate_mic()
@@ -99,7 +101,7 @@ class VoiceTypeApp:
         self.recorder = LiveRecorder(
             device=cfg.get("input_device"),
             vad_threshold=cfg.get("vad_threshold", 0.012),
-            chunk_silence_timeout=cfg.get("chunk_silence_timeout", 0.5),
+            chunk_silence_timeout=cfg.get("chunk_silence_timeout", 0.3),
             chunk_max_seconds=cfg.get("chunk_max_seconds", 8.0),
         )
         self.tray = TrayApp(
@@ -110,6 +112,7 @@ class VoiceTypeApp:
             on_show_stats=self.show_stats,
             on_show_about=self.show_about,
             on_compare_last_chunk=self.compare_last_chunk,
+            on_show_log=self.show_log,
         )
         self._quitting = False
         self._engine_lock = threading.Lock()
@@ -171,7 +174,7 @@ class VoiceTypeApp:
             from voicetype.audio import measure_noise_floor
             noise_floor = measure_noise_floor(device=self.cfg.get("input_device"), duration=1.0)
         except Exception as e:
-            print(f"[VoiceType] Kalibrasi mic dilewati (gagal mengakses mic: {e})")
+            log(f"[VoiceType] Kalibrasi mic dilewati (gagal mengakses mic: {e})")
             return
 
         current_threshold = self.cfg.get("vad_threshold", 0.002)
@@ -182,7 +185,7 @@ class VoiceTypeApp:
         # aren't acted on automatically.
         if current_threshold > 0 and new_threshold < current_threshold / 2.0:
             new_min_speech_rms = round(new_threshold * 0.75, 5)
-            print(
+            log(
                 f"[VoiceType] Kalibrasi mic: noise floor={noise_floor:.5f}, "
                 f"vad_threshold {current_threshold:.5f} -> {new_threshold:.5f}"
             )
@@ -192,9 +195,9 @@ class VoiceTypeApp:
                 update_config_value("vad_threshold", new_threshold)
                 update_config_value("min_speech_rms", new_min_speech_rms)
             except Exception as e:
-                print(f"[VoiceType] Gagal menyimpan hasil kalibrasi: {e}")
+                log(f"[VoiceType] Gagal menyimpan hasil kalibrasi: {e}")
         else:
-            print(f"[VoiceType] Kalibrasi mic: noise floor={noise_floor:.5f}, threshold saat ini sudah cocok.")
+            log(f"[VoiceType] Kalibrasi mic: noise floor={noise_floor:.5f}, threshold saat ini sudah cocok.")
 
     @staticmethod
     def _parse_mouse_combo(spec):
@@ -263,7 +266,7 @@ class VoiceTypeApp:
         self.recorder.start()
         if self.cfg.get("show_gain_window", True) and self._tk_root is not None:
             self._tk_root.after(0, self._open_gain_window)
-        print("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
+        log("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
 
     def _open_gain_window(self):
         if self._gain_window is not None:
@@ -272,6 +275,8 @@ class VoiceTypeApp:
             self._tk_root,
             get_level=lambda: self.recorder.last_rms,
             get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
+            get_stats=stats.get_today_stats,
+            get_engine_name=lambda: ENGINE_LABELS.get(self.cfg.get("engine"), self.cfg.get("engine")),
         )
 
     def _close_gain_window(self):
@@ -296,16 +301,16 @@ class VoiceTypeApp:
         with self._engine_lock:
             if self.cfg.get("engine") == preferred:
                 return
-            print(f"[VoiceType] Mencoba kembali ke engine pilihan: {preferred} ...")
+            log(f"[VoiceType] Mencoba kembali ke engine pilihan: {preferred} ...")
             try:
                 new_engine = build_engine({**self.cfg, "engine": preferred})
             except Exception as e:
-                print(f"[VoiceType] Masih gagal kembali ke {preferred}: {e}")
+                log(f"[VoiceType] Masih gagal kembali ke {preferred}: {e}")
                 return
             self.engine = new_engine
             self.cfg["engine"] = preferred
             self.tray.set_fallback(None)
-            print(f"[VoiceType] Berhasil kembali ke engine pilihan: {preferred}")
+            log(f"[VoiceType] Berhasil kembali ke engine pilihan: {preferred}")
 
     def _stop_and_transcribe(self):
         self.is_recording = False
@@ -313,7 +318,7 @@ class VoiceTypeApp:
         self.recorder.stop()  # flushes any trailing in-progress chunk into the queue
         if self._tk_root is not None:
             self._tk_root.after(0, self._close_gain_window)
-        print("[VoiceType] Berhenti mendengarkan.")
+        log("[VoiceType] Berhenti mendengarkan.")
 
     def _idle_timeout_watchdog(self):
         """Toggle-mode sessions have no "release to stop" like hold/mouse
@@ -331,7 +336,7 @@ class VoiceTypeApp:
                 idle_for = time.monotonic() - self.recorder.last_loud_time
                 if idle_for < timeout:
                     continue
-                print(f"[VoiceType] Diam {idle_for:.0f}s, menghentikan sesi otomatis.")
+                log(f"[VoiceType] Diam {idle_for:.0f}s, menghentikan sesi otomatis.")
                 self._stop_and_transcribe()
 
     def _chunk_consumer_loop(self):
@@ -348,7 +353,7 @@ class VoiceTypeApp:
 
         min_speech_rms = self.cfg.get("min_speech_rms", MIN_SPEECH_RMS)
         if rms < min_speech_rms or duration < MIN_SPEECH_SECONDS:
-            print(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
+            log(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
             return
 
         self._last_chunk_audio = audio.copy()
@@ -358,32 +363,38 @@ class VoiceTypeApp:
         try:
             text = self.engine.transcribe(audio, sample_rate)
         except Exception as e:
-            print(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
+            log(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
             if not self._fallback_engine_once():
                 return
             try:
                 text = self.engine.transcribe(audio, sample_rate)
             except Exception as e2:
-                print(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
+                log(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
                 return
         elapsed = time.monotonic() - t0
 
         if not text:
-            print(f"[VoiceType] (tidak ada suara terdeteksi) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+            log(f"[VoiceType] (tidak ada suara terdeteksi) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
             return
 
         normalized = text.strip().lower().strip(".,!?…")
         if normalized in HALLUCINATION_PHRASES and duration < 3.0:
-            print(f"[VoiceType] (dibuang, kemungkinan halusinasi: {text!r}) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+            log(f"[VoiceType] (dibuang, kemungkinan halusinasi: {text!r}) [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
             return
 
-        print(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
+        log(f"[VoiceType] Dengar: {text!r}  [{duration:.2f}s audio, {elapsed:.2f}s transkripsi]")
         self._last_chunk_text = text
         if self.cfg.get("log_transcripts", True):
             log_transcript(text, self.cfg.get("engine", "?"), duration, elapsed)
 
         if self.cfg.get("remove_stutter_words", True):
             text = remove_stutter(text)
+
+        if self.cfg.get("llm_mode", "original") == "paraphrase":
+            try:
+                text = llm.paraphrase(text, self.cfg)
+            except Exception as e:
+                log(f"[VoiceType] Gagal parafrase, pakai teks asli: {e}")
 
         if self._pending_prefix:
             text = f"{self._pending_prefix} {text}"
@@ -402,6 +413,7 @@ class VoiceTypeApp:
         self._last_chunk_char_count = count_typed_chars(tokens)
         stats.record("chunks", 1)
         stats.record("chars_typed", self._last_chunk_char_count)
+        stats.record("words_typed", len(text.split()))
 
     def _flush_pending_prefix(self):
         """Called when a session ends: any text that was held back waiting
@@ -417,10 +429,10 @@ class VoiceTypeApp:
     def undo_last_chunk(self):
         count = self._last_chunk_char_count
         if count <= 0:
-            print("[VoiceType] Tidak ada chunk terakhir untuk di-undo.")
+            log("[VoiceType] Tidak ada chunk terakhir untuk di-undo.")
             return
         self._last_chunk_char_count = 0
-        print(f"[VoiceType] Undo chunk terakhir ({count} karakter).")
+        log(f"[VoiceType] Undo chunk terakhir ({count} karakter).")
         undo_chars(count)
         stats.record("undo_count", 1)
 
@@ -440,19 +452,19 @@ class VoiceTypeApp:
             if self.cfg.get("engine") != current:
                 return self.cfg.get("engine") == fallback
 
-            print(f"[VoiceType] Engine {current} gagal, fallback otomatis ke {fallback} ...")
+            log(f"[VoiceType] Engine {current} gagal, fallback otomatis ke {fallback} ...")
             stats.record("fallback_count", 1)
             self.tray.set_status(f"Fallback ke {fallback}...")
             try:
                 new_engine = build_engine({**self.cfg, "engine": fallback})
             except Exception as e:
-                print(f"[VoiceType] Fallback ke {fallback} juga gagal: {e}")
+                log(f"[VoiceType] Fallback ke {fallback} juga gagal: {e}")
                 self.tray.set_status("Tidak mendengarkan")
                 return False
 
             self.engine = new_engine
             self.cfg["engine"] = fallback
-            print(f"[VoiceType] Engine aktif (fallback): {fallback}")
+            log(f"[VoiceType] Engine aktif (fallback): {fallback}")
             self.tray.set_fallback(fallback)
             return True
 
@@ -479,12 +491,12 @@ class VoiceTypeApp:
     def _switch_engine_worker(self, name: str):
         with self._engine_lock:
             self.tray.set_status(f"Memuat engine {name}...")
-            print(f"[VoiceType] Mengganti engine ke {name} ...")
+            log(f"[VoiceType] Mengganti engine ke {name} ...")
             try:
                 new_cfg = {**self.cfg, "engine": name}
                 new_engine = build_engine(new_cfg)
             except Exception as e:
-                print(f"[VoiceType] Gagal memuat engine {name}: {e}")
+                log(f"[VoiceType] Gagal memuat engine {name}: {e}")
                 self.tray.set_status("Tidak mendengarkan")
                 return
 
@@ -493,9 +505,9 @@ class VoiceTypeApp:
             try:
                 update_config_value("engine", name)
             except Exception as e:
-                print(f"[VoiceType] Gagal menyimpan pilihan engine ke config.yaml: {e}")
+                log(f"[VoiceType] Gagal menyimpan pilihan engine ke config.yaml: {e}")
 
-            print(f"[VoiceType] Engine aktif: {name}")
+            log(f"[VoiceType] Engine aktif: {name}")
             self.tray.set_status("Tidak mendengarkan" if not self.is_recording else "Mendengarkan")
 
     # ---- settings window (tray menu) ----
@@ -564,6 +576,15 @@ class VoiceTypeApp:
         from tkinter import messagebox
         messagebox.showinfo("VoiceType - Tentang", get_about_text())
 
+    def show_log(self):
+        if self._tk_root is None:
+            return
+        self._tk_root.after(0, self._build_log_window)
+
+    def _build_log_window(self):
+        from voicetype.log_window import open_log_window
+        open_log_window(self._tk_root, self.cfg, on_line_count_changed=self._apply_settings_changes)
+
     def open_settings(self):
         if self._settings_open or self._tk_root is None:
             return
@@ -578,15 +599,18 @@ class VoiceTypeApp:
             top = open_settings_window(self._tk_root, self.cfg, on_saved=self._apply_settings_changes)
             top.bind("<Destroy>", lambda e: clear_flag() if e.widget is top else None)
         except Exception as e:
-            print(f"[VoiceType] Gagal membuka settings: {e}")
+            log(f"[VoiceType] Gagal membuka settings: {e}")
             clear_flag()
 
     def _apply_settings_changes(self, changed: dict):
-        print(f"[VoiceType] Settings disimpan: {list(changed.keys())}")
+        log(f"[VoiceType] Settings disimpan: {list(changed.keys())}")
         self.cfg.update(changed)
 
         if "push_to_talk_mouse_button" in changed:
             self._mouse_combo = self._parse_mouse_combo(changed["push_to_talk_mouse_button"])
+
+        if "chunk_silence_timeout" in changed:
+            self.recorder.chunk_silence_timeout = changed["chunk_silence_timeout"]
 
         if "hotkey" in changed or "undo_hotkey" in changed:
             self._rebind_hotkey()
@@ -614,7 +638,7 @@ class VoiceTypeApp:
 
         self._hotkey_listener = keyboard.GlobalHotKeys(bindings)
         self._hotkey_listener.start()
-        print(f"[VoiceType] Hotkey toggle: {self.cfg.get('hotkey')}" + (f" | Undo: {undo_hotkey}" if undo_hotkey else ""))
+        log(f"[VoiceType] Hotkey toggle: {self.cfg.get('hotkey')}" + (f" | Undo: {undo_hotkey}" if undo_hotkey else ""))
 
     def run(self):
         self.tray.run_in_background()
@@ -624,13 +648,13 @@ class VoiceTypeApp:
         hold_button = self.cfg.get("push_to_talk_mouse_button")
         undo_hotkey = self.cfg.get("undo_hotkey")
 
-        print(f"[VoiceType] Siap. Tekan {hotkey_str} untuk toggle mulai/berhenti & ketik.")
+        log(f"[VoiceType] Siap. Tekan {hotkey_str} untuk toggle mulai/berhenti & ketik.")
         if undo_hotkey:
-            print(f"[VoiceType] Tekan {undo_hotkey} untuk undo (hapus) chunk terakhir yang diketik.")
+            log(f"[VoiceType] Tekan {undo_hotkey} untuk undo (hapus) chunk terakhir yang diketik.")
         if hold_key:
-            print(f"[VoiceType] Atau TAHAN tombol '{hold_key}' untuk bicara (lepas = selesai).")
+            log(f"[VoiceType] Atau TAHAN tombol '{hold_key}' untuk bicara (lepas = selesai).")
         if hold_button:
-            print(f"[VoiceType] Atau TAHAN klik '{hold_button}' mouse (semua tombol sekaligus) untuk bicara (lepas salah satu = selesai).")
+            log(f"[VoiceType] Atau TAHAN klik '{hold_button}' mouse (semua tombol sekaligus) untuk bicara (lepas salah satu = selesai).")
         self._print_voice_commands()
 
         threading.Thread(target=self._chunk_consumer_loop, daemon=True).start()
@@ -658,7 +682,7 @@ class VoiceTypeApp:
         commands = self.cfg.get("voice_commands", {})
         if not commands:
             return
-        print("[VoiceType] Kata kode suara yang bisa diucapkan:")
+        log("[VoiceType] Kata kode suara yang bisa diucapkan:")
         for phrase, action in commands.items():
             print(f"    '{phrase}' -> {action}")
 
@@ -677,7 +701,7 @@ def _key_matches(key, name: str) -> bool:
 
 
 def _show_fatal_error(message: str):
-    print(f"[VoiceType] FATAL: {message}")
+    log(f"[VoiceType] FATAL: {message}")
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         import ctypes
         ctypes.windll.user32.MessageBoxW(0, message, "VoiceType - Error", 0x10)
@@ -686,6 +710,7 @@ def _show_fatal_error(message: str):
 if __name__ == "__main__":
     try:
         config = load_config()
+        configure_rotation(config.get("log_max_lines", 30_000), config.get("log_keep_lines", 10_000))
         app = VoiceTypeApp(config)
         app.run()
     except Exception as e:

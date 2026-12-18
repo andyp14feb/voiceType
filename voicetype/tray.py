@@ -6,11 +6,14 @@ import threading
 from PIL import Image, ImageDraw
 import pystray
 
+from .version import VERSION
+
 ENGINE_LABELS = {
     "whisper_small": "Whisper Small (offline, cepat)",
     "whisper_medium": "Whisper Medium (offline, lebih akurat)",
     "groq": "Groq Cloud (online, tercepat)",
     "openai": "OpenAI Whisper (online, berbayar)",
+    "openai_compatible": "OpenAI-compatible (custom URL)",
 }
 
 # Same base-dir pattern as config.py/version.py: next to the .exe when
@@ -54,7 +57,7 @@ def _make_icon(color: str) -> Image.Image:
 
 
 class TrayApp:
-    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings, on_show_stats=None, on_show_about=None, on_compare_last_chunk=None):
+    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings, on_show_stats=None, on_show_about=None, on_compare_last_chunk=None, on_show_log=None):
         self._on_quit = on_quit
         self._on_switch_engine = on_switch_engine
         self._get_current_engine = get_current_engine
@@ -62,6 +65,7 @@ class TrayApp:
         self._on_show_stats = on_show_stats
         self._on_show_about = on_show_about
         self._on_compare_last_chunk = on_compare_last_chunk
+        self._on_show_log = on_show_log
 
         engine_items = [
             pystray.MenuItem(
@@ -81,11 +85,12 @@ class TrayApp:
             icon=_make_icon("gray"),
             title="VoiceType - Tidak mendengarkan",
             menu=pystray.Menu(
-                pystray.MenuItem("VoiceType", None, enabled=False),
+                pystray.MenuItem(f"VoiceType v{VERSION}", None, enabled=False),
                 pystray.MenuItem("Engine", pystray.Menu(*engine_items)),
                 pystray.MenuItem("Settings...", self._open_settings),
                 pystray.MenuItem("Statistik hari ini...", self._show_stats),
                 pystray.MenuItem("Bandingkan chunk terakhir...", self._compare_last_chunk),
+                pystray.MenuItem("Lihat log...", self._show_log),
                 pystray.MenuItem("Tentang...", self._show_about),
                 pystray.MenuItem("Keluar", self._quit),
             ),
@@ -115,6 +120,10 @@ class TrayApp:
     def _compare_last_chunk(self, icon, item):
         if self._on_compare_last_chunk:
             self._on_compare_last_chunk()
+
+    def _show_log(self, icon, item):
+        if self._on_show_log:
+            self._on_show_log()
 
     def _quit(self, *_):
         self._on_quit()

@@ -38,7 +38,11 @@ Name: "desktopicon"; Description: "Buat shortcut di Desktop"; GroupDescription: 
 Name: "startup"; Description: "Jalankan otomatis saat Windows start"; GroupDescription: "Shortcut tambahan:"
 
 [Files]
-Source: "dist\VoiceType\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; config.yaml holds the user's API keys and settings - never overwrite it on
+; a reinstall/update, or the user has to re-enter everything (onlyifdoesntexist
+; keeps whatever is already in {app} and only writes it on a fresh install).
+Source: "dist\VoiceType\*"; DestDir: "{app}"; Excludes: "config.yaml"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\VoiceType\config.yaml"; DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
