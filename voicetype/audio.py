@@ -46,7 +46,7 @@ class LiveRecorder:
         self,
         device=None,
         vad_threshold: float = 0.012,
-        chunk_silence_timeout: float = 0.3,
+        chunk_silence_timeout: float = 0.45,
         chunk_max_seconds: float = 8.0,
     ):
         self.device = device

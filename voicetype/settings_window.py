@@ -33,7 +33,11 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     the window closes itself on Save/Cancel/X."""
     set_language(cfg.get("ui_language", "id"))
 
-    _LLM_MODE_OPTIONS = {t("llm_original"): "original", t("llm_paraphrase"): "paraphrase"}
+    _LLM_MODE_OPTIONS = {
+        t("llm_original"): "original",
+        t("llm_autocorrect"): "autocorrect",
+        t("llm_paraphrase"): "paraphrase",
+    }
     _LLM_MODE_LABELS = {v: k for k, v in _LLM_MODE_OPTIONS.items()}
     _LANGUAGE_OPTIONS = {
         t("lang_id"): "id",
@@ -169,7 +173,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     row += 1
 
     ttk.Label(frame, text=t("chunk_silence_timeout")).grid(row=row, column=0, sticky="w", **pad)
-    chunk_silence_var = tk.StringVar(value=str(cfg.get("chunk_silence_timeout", 0.3)))
+    chunk_silence_var = tk.StringVar(value=str(cfg.get("chunk_silence_timeout", 0.45)))
     ttk.Entry(frame, textvariable=chunk_silence_var, width=10).grid(row=row, column=1, sticky="w", **pad)
     row += 1
 
@@ -430,7 +434,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         except ValueError:
             messagebox.showerror("VoiceType", t("save_failed", error=t("chunk_silence_timeout")), parent=top)
             return
-        if new_chunk_silence != cfg.get("chunk_silence_timeout", 0.3):
+        if new_chunk_silence != cfg.get("chunk_silence_timeout", 0.45):
             changed["chunk_silence_timeout"] = new_chunk_silence
 
         new_hotkey = hotkey_var.get().strip()

@@ -25,7 +25,7 @@ class WhisperLocalEngine:
                 ) from e
             raise
 
-    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None) -> str:
+    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None, context_prompt: str | None = None) -> str:
         if progress_cb:
             # Local/offline - no network round trip or timeout to report.
             progress_cb(1, 1, None)
@@ -35,7 +35,13 @@ class WhisperLocalEngine:
                 language=self.language,
                 vad_filter=False,  # we already segment on silence ourselves
                 beam_size=1,
+                # condition_on_previous_text stays False - that flag feeds
+                # the model's own last output back in and tends to spiral
+                # into repeated/hallucinated text over a long session.
+                # initial_prompt is the safer way to give cross-chunk
+                # context: a hint, not something the model must continue.
                 condition_on_previous_text=False,
+                initial_prompt=_truncate_context(context_prompt),
             )
             return "".join(seg.text for seg in segments).strip()
         except ValueError:
@@ -77,7 +83,7 @@ class _OpenAICompatibleEngine:
         timeout = self.REQUEST_TIMEOUT_BASE_SECONDS + audio_seconds * self.REQUEST_TIMEOUT_PER_AUDIO_SECOND
         return min(self.REQUEST_TIMEOUT_MAX_SECONDS, max(self.REQUEST_TIMEOUT_MIN_SECONDS, timeout))
 
-    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None) -> str:
+    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None, context_prompt: str | None = None) -> str:
         import requests
 
         audio_seconds = len(audio) / sample_rate if len(audio) else 0.0
@@ -87,6 +93,13 @@ class _OpenAICompatibleEngine:
         data = {"model": self.model}
         if self.language:
             data["language"] = self.language
+        context_prompt = _truncate_context(context_prompt)
+        if context_prompt:
+            # The /audio/transcriptions "prompt" field biases vocabulary
+            # and carries style/context across requests - it's a hint, not
+            # something the model must continue verbatim, so it's safe to
+            # reuse across independently-sent chunks.
+            data["prompt"] = context_prompt
 
         last_error = None
         for attempt in range(self.MAX_RETRIES + 1):
@@ -158,6 +171,17 @@ class OpenAICompatibleEngine(_OpenAICompatibleEngine):
             provider_label="OpenAI-compatible",
             key_hint="isi url/apikey/model di Settings",
         )
+
+
+def _truncate_context(context_prompt: str | None) -> str | None:
+    """Whisper's prompt/initial_prompt is meant as a short hint (it only
+    influences the start of decoding, and both APIs cap it around ~200
+    tokens) - passing the whole session's growing transcript would waste
+    most of it and risk the API truncating mid-word. Keep just the tail,
+    roughly the last sentence or two."""
+    if not context_prompt:
+        return None
+    return context_prompt.strip()[-200:] or None
 
 
 def _float_audio_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:

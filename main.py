@@ -102,7 +102,7 @@ class VoiceTypeApp:
         self.recorder = LiveRecorder(
             device=cfg.get("input_device"),
             vad_threshold=cfg.get("vad_threshold", 0.012),
-            chunk_silence_timeout=cfg.get("chunk_silence_timeout", 0.3),
+            chunk_silence_timeout=cfg.get("chunk_silence_timeout", 0.45),
             chunk_max_seconds=cfg.get("chunk_max_seconds", 8.0),
         )
         self.tray = TrayApp(
@@ -128,6 +128,14 @@ class VoiceTypeApp:
         # working" indicator instead of going silent during a slow cloud
         # request.
         self._processing_status = None
+
+        # Last bit of raw transcript text from this session, passed back
+        # to the engine as a "prompt"/initial_prompt hint on the next
+        # chunk - each chunk is still transcribed independently (no audio
+        # carries over), but this gives the model a bit of the preceding
+        # sentence as context instead of guessing a short clip completely
+        # blind, which is a common cause of garbled/cut-off chunk starts.
+        self._session_context = ""
 
         self._pressed_mouse_buttons: set = set()
         self._mouse_combo = self._parse_mouse_combo(cfg.get("push_to_talk_mouse_button"))
@@ -269,6 +277,9 @@ class VoiceTypeApp:
             execute([PressKey("enter")])
         self._had_previous_session = True
         self._capitalize_next = True
+        # Fresh session, fresh context - don't bias the first chunk with
+        # text from a previous, unrelated session.
+        self._session_context = ""
         self.is_recording = True
         self.tray.set_listening(True)
         self.recorder.start()
@@ -391,16 +402,18 @@ class VoiceTypeApp:
                 "attempt_started": time.monotonic(),
             }
 
+        context_prompt = self._session_context
+
         t0 = time.monotonic()
         try:
             try:
-                text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt)
+                text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt, context_prompt=context_prompt)
             except Exception as e:
                 log(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
                 if not self._fallback_engine_once():
                     return
                 try:
-                    text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt)
+                    text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt, context_prompt=context_prompt)
                 except Exception as e2:
                     log(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
                     return
@@ -423,14 +436,27 @@ class VoiceTypeApp:
         if self.cfg.get("log_transcripts", True):
             log_transcript(text, self.cfg.get("engine", "?"), duration, elapsed)
 
+        # Feed this chunk's raw transcript back as context for the *next*
+        # chunk (see transcribe()'s context_prompt) - kept as the raw ASR
+        # output, not the cleaned-up/paraphrased text below, since it's
+        # meant to hint the model about the preceding sentence, not dictate
+        # final wording.
+        self._session_context = (self._session_context + " " + text).strip()
+
         if self.cfg.get("remove_stutter_words", True):
             text = remove_stutter(text)
 
-        if self.cfg.get("llm_mode", "original") == "paraphrase":
+        llm_mode = self.cfg.get("llm_mode", "original")
+        if llm_mode == "paraphrase":
             try:
                 text = llm.paraphrase(text, self.cfg)
             except Exception as e:
                 log(f"[VoiceType] Gagal parafrase, pakai teks asli: {e}")
+        elif llm_mode == "autocorrect":
+            try:
+                text = llm.autocorrect(text, self.cfg)
+            except Exception as e:
+                log(f"[VoiceType] Gagal auto-correct, pakai teks asli: {e}")
 
         if self._pending_prefix:
             text = f"{self._pending_prefix} {text}"

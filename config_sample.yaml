@@ -72,8 +72,11 @@ input_device: null
 # ---- Pengaturan chunking "streaming" (teks muncul bertahap sambil bicara) ----
 # chunk_silence_timeout: makin kecil = makin cepat teks muncul setelah jeda
 # bicara, tapi makin gampang motong kalimat di jeda natural (koma, mikir
-# sebentar).
-chunk_silence_timeout: 0.3
+# sebentar) - dan tiap chunk ditranskripsi independen, jadi kalimat yang
+# kepotong di tengah sering salah/terpotong hasilnya. 0.45 adalah titik
+# tengah; turunkan kalau mau lebih cepat (risiko kata terpotong naik),
+# naikkan kalau sering mendapati kalimat kepotong.
+chunk_silence_timeout: 0.45
 chunk_max_seconds: 8.0
 vad_threshold: 0.002
 
