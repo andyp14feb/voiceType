@@ -104,14 +104,25 @@ Copy-Item voicetype\icon.ico dist\VoiceType\voicetype\icon.ico -Force
 
 Get-Date -Format "yyyy-MM-dd HH:mm" | Out-File -FilePath dist\VoiceType\build_info.txt -Encoding utf8 -NoNewline
 
-# Pre-download the whisper_small model into a folder next to the .exe
-# (main.py points HF_HOME there when frozen) so the build works offline
-# right away - whisper_small is also the automatic fallback target, so
-# this must always be available even if the user's chosen engine is groq
-# or whisper_medium.
-Write-Output "Mengunduh model whisper_small ke dist\VoiceType\_models (sekali saja) ..."
-New-Item -ItemType Directory -Force -Path dist\VoiceType\_models | Out-Null
-$env:HF_HOME = (Resolve-Path dist\VoiceType\_models).Path
+# Pre-download the whisper_small model so the build works offline right
+# away - whisper_small is also the automatic fallback target, so this
+# must always be available even if the user's chosen engine is groq or
+# whisper_medium.
+#
+# The cache lives in a persistent folder OUTSIDE dist\VoiceType (which
+# Remove-DistVoiceType wipes on every rebuild) so a rebuild doesn't
+# re-download a model it already has. huggingface_hub itself already
+# checks the Hub for a newer revision (a cheap request) and only
+# downloads the blob when it's actually missing/changed - that check
+# only works if the cache survives between builds. The cache is then
+# copied (not re-downloaded) into dist\VoiceType\_models.
+$modelCacheDir = Join-Path $PSScriptRoot "_models_cache"
+New-Item -ItemType Directory -Force -Path $modelCacheDir | Out-Null
+Write-Output "Memeriksa model whisper_small (cache persisten: $modelCacheDir) ..."
+$env:HF_HOME = (Resolve-Path $modelCacheDir).Path
 venv\Scripts\python.exe -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8'); print('whisper_small model siap di cache.')"
+
+New-Item -ItemType Directory -Force -Path dist\VoiceType\_models | Out-Null
+Copy-Item (Join-Path $modelCacheDir '*') dist\VoiceType\_models -Recurse -Force
 
 Write-Output "Selesai. Hasil build ada di dist\VoiceType\VoiceType.exe"
