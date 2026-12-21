@@ -1,5 +1,10 @@
 # Builds VoiceType.exe into dist\VoiceType\ and copies config files next to it.
 # Run from the project root: .\build.ps1
+# Pass -Force to rebuild even if dist\VoiceType\ was already built from the
+# exact same commit (clean working tree).
+param(
+    [switch]$Force
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -14,6 +19,38 @@ trap {
     Write-Output "Build GAGAL: $_"
     Stop-Transcript | Out-Null
     throw $_
+}
+
+# ---- Figure out the commit this build would be built from, so we can skip
+# a redundant rebuild of the exact same commit (unless -Force is given) and
+# stamp build_info.txt with it for traceability. ----
+$gitCommit = "unknown"
+$gitDirty = $false
+try {
+    $rev = (git rev-parse --short HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $rev) {
+        $gitCommit = $rev.Trim()
+        $gitDirty = [bool](git status --porcelain 2>$null)
+    }
+} catch {
+    # git not available / not a repo - fall back to "unknown", still buildable.
+}
+$buildCommitTag = if ($gitDirty) { "$gitCommit-dirty" } else { $gitCommit }
+
+$existingBuildInfo = "dist\VoiceType\build_info.txt"
+if ((Test-Path $existingBuildInfo) -and -not $Force) {
+    $prevCommitLine = Get-Content $existingBuildInfo | Where-Object { $_ -match '^Commit:' } | Select-Object -First 1
+    $prevCommit = if ($prevCommitLine) { ($prevCommitLine -split ':', 2)[1].Trim() } else { $null }
+    if ($prevCommit -and $prevCommit -eq $buildCommitTag -and -not $gitDirty) {
+        Write-Output "dist\VoiceType sudah dibuild dari commit yang sama ($buildCommitTag) - build dilewati."
+        Write-Output "Pakai '.\build.ps1 -Force' untuk build ulang paksa."
+        Stop-Transcript | Out-Null
+        Get-ChildItem $buildLogsDir -Filter "build_*.log" |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -Skip 10 |
+            Remove-Item -Force
+        exit 0
+    }
 }
 
 # PyInstaller needs to delete the old dist\VoiceType\VoiceType.exe, which
@@ -115,7 +152,12 @@ Copy-Item config_sample.yaml dist\VoiceType\config_sample.yaml -Force
 New-Item -ItemType Directory -Force -Path dist\VoiceType\voicetype | Out-Null
 Copy-Item voicetype\icon.ico dist\VoiceType\voicetype\icon.ico -Force
 
-Get-Date -Format "yyyy-MM-dd HH:mm" | Out-File -FilePath dist\VoiceType\build_info.txt -Encoding utf8 -NoNewline
+$appVersion = (venv\Scripts\python.exe -c "from voicetype.version import VERSION; print(VERSION)").Trim()
+@(
+    "Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+    "Commit: $buildCommitTag"
+    "Version: $appVersion"
+) | Out-File -FilePath dist\VoiceType\build_info.txt -Encoding utf8
 
 # Pre-download the whisper_small model so the build works offline right
 # away - whisper_small is also the automatic fallback target, so this
