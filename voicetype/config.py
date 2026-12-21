@@ -52,7 +52,8 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("log_keep_lines", 10_000)
     cfg.setdefault("ui_language", "id")  # "id" | "en" - settings window UI language
     cfg.setdefault("idle_timeout_seconds", 60.0)
-    cfg.setdefault("llm_mode", "original")  # "original" | "paraphrase"
+    cfg.setdefault("llm_mode", "original")  # "original" | "autocorrect" | "paraphrase"
+    cfg.setdefault("dictation_output_mode", "direct_typing")  # "direct_typing" | "caption_only"
     cfg.setdefault(
         "llm_paraphrase_prompt",
         "Parafrase teks berikut agar lebih rapi dan natural, tanpa mengubah "

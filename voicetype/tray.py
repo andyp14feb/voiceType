@@ -7,15 +7,30 @@ from PIL import Image, ImageDraw
 import pystray
 
 from .version import VERSION
+from .i18n import t
 
-ENGINE_LABELS = {
-    "whisper_small": "Whisper Small (offline, cepat)",
-    "whisper_medium": "Whisper Medium (offline, lebih akurat)",
-    "whisper_large_gpu": "Whisper Large-v3-turbo (offline, GPU NVIDIA)",
-    "groq": "Groq Cloud (online, tercepat)",
-    "openai": "OpenAI Whisper (online, berbayar)",
-    "openai_compatible": "OpenAI-compatible (custom URL)",
+# Maps each engine name to its i18n key (not the label text itself) so the
+# displayed label re-translates when the UI language is switched.
+ENGINE_LABEL_KEYS = {
+    "whisper_small": "engine_whisper_small",
+    "whisper_medium": "engine_whisper_medium",
+    "whisper_large_gpu": "engine_whisper_large_gpu",
+    "groq": "engine_groq",
+    "openai": "engine_openai",
+    "openai_compatible": "engine_openai_compatible",
 }
+
+
+def engine_label(name: str) -> str:
+    key = ENGINE_LABEL_KEYS.get(name)
+    return t(key) if key else (name or "?")
+
+
+# Kept for any external caller still expecting a plain {name: label} dict -
+# built fresh (not a module-level constant) so it reflects the current
+# language rather than freezing it at import time.
+def engine_labels() -> dict:
+    return {name: engine_label(name) for name in ENGINE_LABEL_KEYS}
 
 # Same base-dir pattern as config.py/version.py: next to the .exe when
 # frozen, project root when running from source. build.ps1 copies
@@ -68,14 +83,19 @@ class TrayApp:
         self._on_compare_last_chunk = on_compare_last_chunk
         self._on_show_log = on_show_log
 
+        # text=a lambda (not a plain string) is re-evaluated by pystray
+        # every time the menu is rendered, so these stay in sync with the
+        # current UI language without needing to rebuild the tray/menu on
+        # a language switch (pystray.MenuItem.text calls it with the item
+        # itself, hence the unused `_item` arg).
         engine_items = [
             pystray.MenuItem(
-                label,
+                self._make_engine_label(name),
                 self._make_engine_handler(name),
                 checked=self._make_engine_checker(name),
                 radio=True,
             )
-            for name, label in ENGINE_LABELS.items()
+            for name in ENGINE_LABEL_KEYS
         ]
 
         self._is_listening = False
@@ -84,18 +104,22 @@ class TrayApp:
         self._icon = pystray.Icon(
             "VoiceType",
             icon=_make_icon("gray"),
-            title="VoiceType - Tidak mendengarkan",
+            title=f"VoiceType - {t('tray_not_listening')}",
             menu=pystray.Menu(
                 pystray.MenuItem(f"VoiceType v{VERSION}", None, enabled=False),
-                pystray.MenuItem("Engine", pystray.Menu(*engine_items)),
-                pystray.MenuItem("Settings...", self._open_settings),
-                pystray.MenuItem("Statistik hari ini...", self._show_stats),
-                pystray.MenuItem("Bandingkan chunk terakhir...", self._compare_last_chunk),
-                pystray.MenuItem("Lihat log...", self._show_log),
-                pystray.MenuItem("Tentang...", self._show_about),
-                pystray.MenuItem("Keluar", self._quit),
+                pystray.MenuItem(lambda _item: t("tray_engine"), pystray.Menu(*engine_items)),
+                pystray.MenuItem(lambda _item: t("tray_settings"), self._open_settings),
+                pystray.MenuItem(lambda _item: t("tray_stats"), self._show_stats),
+                pystray.MenuItem(lambda _item: t("tray_compare"), self._compare_last_chunk),
+                pystray.MenuItem(lambda _item: t("tray_log"), self._show_log),
+                pystray.MenuItem(lambda _item: t("tray_about"), self._show_about),
+                pystray.MenuItem(lambda _item: t("tray_quit"), self._quit),
             ),
         )
+
+    @staticmethod
+    def _make_engine_label(name):
+        return lambda _item: engine_label(name)
 
     def _make_engine_handler(self, name):
         def handler(icon, item):
@@ -150,9 +174,9 @@ class TrayApp:
             color = "gray"
         self._icon.icon = _make_icon(color)
 
-        title = "VoiceType - " + ("Mendengarkan" if self._is_listening else "Tidak mendengarkan")
+        title = "VoiceType - " + (t("tray_listening") if self._is_listening else t("tray_not_listening"))
         if self._fallback_engine:
-            title += f" (fallback: {self._fallback_engine})"
+            title += t("tray_fallback_suffix", engine=self._fallback_engine)
         self._icon.title = title
 
     def set_status(self, text: str):

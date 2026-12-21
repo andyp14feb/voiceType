@@ -111,6 +111,51 @@ _STRINGS = {
     },
     "import_done": {"id": "Config diimport. Silakan restart VoiceType.", "en": "Config imported. Please restart VoiceType."},
     "import_failed": {"id": "Gagal import: {error}", "en": "Failed to import: {error}"},
+
+    "dictation_output": {"id": "Output dictation:", "en": "Dictation output:"},
+    "output_direct_typing": {
+        "id": "Ketik langsung ke app aktif (+ tampil di jendela Live Caption)",
+        "en": "Type directly into active app (+ shown in Live Caption window)",
+    },
+    "output_caption_only": {
+        "id": "Hanya di jendela Live Caption (copy manual ke app lain)",
+        "en": "Live Caption window only (copy manually to another app)",
+    },
+    "log_rotation": {"id": "Rotasi log:", "en": "Log rotation:"},
+    "log_max_lines": {"id": "Potong log kalau lebih dari (baris):", "en": "Trim log once over (lines):"},
+    "log_keep_lines": {"id": "Sisakan (baris):", "en": "Keep (lines):"},
+    "log_rotation_note": {
+        "id": "Berlaku mulai dari penulisan log berikutnya (tidak langsung memotong log yang sudah ada).",
+        "en": "Applies from the next log write onward (doesn't immediately trim the existing log).",
+    },
+
+    "log_title": {"id": "VoiceType - Log", "en": "VoiceType - Log"},
+    "log_show": {"id": "Tampilkan", "en": "Show"},
+    "log_last_lines": {"id": "baris terakhir", "en": "last lines"},
+    "refresh": {"id": "Refresh", "en": "Refresh"},
+    "close": {"id": "Tutup", "en": "Close"},
+
+    "tray_engine": {"id": "Engine", "en": "Engine"},
+    "tray_settings": {"id": "Settings...", "en": "Settings..."},
+    "tray_stats": {"id": "Statistik hari ini...", "en": "Today's stats..."},
+    "tray_compare": {"id": "Bandingkan chunk terakhir...", "en": "Compare last chunk..."},
+    "tray_log": {"id": "Lihat log...", "en": "View log..."},
+    "tray_about": {"id": "Tentang...", "en": "About..."},
+    "tray_quit": {"id": "Keluar", "en": "Quit"},
+    "tray_listening": {"id": "Mendengarkan", "en": "Listening"},
+    "tray_not_listening": {"id": "Tidak mendengarkan", "en": "Not listening"},
+    "tray_fallback_suffix": {"id": " (fallback: {engine})", "en": " (fallback: {engine})"},
+
+    "engine_whisper_small": {"id": "Whisper Small (offline, cepat)", "en": "Whisper Small (offline, fast)"},
+    "engine_whisper_medium": {"id": "Whisper Medium (offline, lebih akurat)", "en": "Whisper Medium (offline, more accurate)"},
+    "engine_whisper_large_gpu": {"id": "Whisper Large-v3-turbo (offline, GPU NVIDIA)", "en": "Whisper Large-v3-turbo (offline, NVIDIA GPU)"},
+    "engine_groq": {"id": "Groq Cloud (online, tercepat)", "en": "Groq Cloud (online, fastest)"},
+    "engine_openai": {"id": "OpenAI Whisper (online, berbayar)", "en": "OpenAI Whisper (online, paid)"},
+    "engine_openai_compatible": {"id": "OpenAI-compatible (custom URL)", "en": "OpenAI-compatible (custom URL)"},
+
+    "caption_title": {"id": "VoiceType - Live Caption", "en": "VoiceType - Live Caption"},
+    "caption_copy": {"id": "Copy ke clipboard", "en": "Copy to clipboard"},
+    "caption_clear": {"id": "Bersihkan", "en": "Clear"},
 }
 
 _current_language = "id"

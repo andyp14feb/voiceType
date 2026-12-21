@@ -41,9 +41,10 @@ from voicetype.transcript_log import log_transcript
 from voicetype import stats
 from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
-from voicetype.tray import TrayApp, ENGINE_LABELS
+from voicetype.tray import TrayApp, engine_label
 from voicetype.settings_window import open_settings_window
 from voicetype.gain_window import open_gain_window, close_gain_window
+from voicetype.live_caption_window import open_live_caption_window, apply_tokens as apply_caption_tokens
 
 _MOUSE_BUTTONS = {
     "left": mouse.Button.left,
@@ -121,6 +122,13 @@ class VoiceTypeApp:
         self._hotkey_listener = None
         self._tk_root = None  # created on the main thread in run()
         self._gain_window = None
+
+        # The "Live Caption" window - unlike the gain window, this one
+        # stays open across recording sessions (a running scratchpad the
+        # user edits/copies from), so it's only ever created once and
+        # torn down when the user closes it themselves.
+        self._caption_window = None
+        self._caption_text = None
 
         # Set while a chunk is actually in flight to the transcription
         # engine (dict; see gain_window.open_gain_window's get_processing
@@ -274,7 +282,7 @@ class VoiceTypeApp:
         self._flush_pending_prefix()
         self._maybe_revert_to_preferred()
         if self._had_previous_session and self.cfg.get("newline_between_sessions", True):
-            execute([PressKey("enter")])
+            self._emit([PressKey("enter")])
         self._had_previous_session = True
         self._capitalize_next = True
         # Fresh session, fresh context - don't bias the first chunk with
@@ -285,6 +293,8 @@ class VoiceTypeApp:
         self.recorder.start()
         if self.cfg.get("show_gain_window", True) and self._tk_root is not None:
             self._tk_root.after(0, self._open_gain_window)
+        if self._tk_root is not None:
+            self._tk_root.after(0, self._ensure_caption_window)
         log("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
 
     def _open_gain_window(self):
@@ -295,9 +305,40 @@ class VoiceTypeApp:
             get_level=lambda: self.recorder.last_rms,
             get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
             get_stats=stats.get_today_stats,
-            get_engine_name=lambda: ENGINE_LABELS.get(self.cfg.get("engine"), self.cfg.get("engine")),
+            get_engine_name=lambda: engine_label(self.cfg.get("engine")),
             get_processing=lambda: self._processing_status,
         )
+
+    def _ensure_caption_window(self):
+        """Opens the Live Caption window if it isn't already open - safe
+        to call on every session start, since it's a no-op once it
+        exists. Unlike the gain window, this one is never auto-closed:
+        it's a running scratchpad the user edits/copies from, torn down
+        only when they close it themselves (see on_close below)."""
+        if self._caption_window is not None:
+            return
+
+        def on_close():
+            self._caption_window = None
+            self._caption_text = None
+
+        self._caption_window, self._caption_text = open_live_caption_window(
+            self._tk_root, on_close=on_close
+        )
+
+    def _emit(self, tokens):
+        """Sends `tokens` to whichever output surface(s) are active, per
+        the "Output dictation" Settings choice:
+        - "direct_typing" (default): real OS keystrokes into whatever app
+          has focus, AND mirrored into the Live Caption window if it's
+          open.
+        - "caption_only": Live Caption window only - no OS keystrokes at
+          all, so dictating doesn't touch whatever app currently has
+          focus."""
+        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+            execute(tokens)
+        if self._caption_text is not None and self._tk_root is not None:
+            self._tk_root.after(0, lambda t=tokens: apply_caption_tokens(self._caption_text, t))
 
     def _close_gain_window(self):
         close_gain_window(self._gain_window)
@@ -395,7 +436,7 @@ class VoiceTypeApp:
 
         def _on_attempt(attempt, max_attempts, timeout_seconds):
             self._processing_status = {
-                "engine": ENGINE_LABELS.get(self.cfg.get("engine"), self.cfg.get("engine")),
+                "engine": engine_label(self.cfg.get("engine")),
                 "attempt": attempt,
                 "max_attempts": max_attempts,
                 "timeout_seconds": timeout_seconds,
@@ -471,8 +512,14 @@ class VoiceTypeApp:
 
         tokens = parse(text, voice_commands)
         tokens, self._capitalize_next = apply_capitalization(tokens, self._capitalize_next)
-        execute(tokens)
-        self._last_chunk_char_count = count_typed_chars(tokens)
+        self._emit(tokens)
+        # Only OS keystrokes are undoable - in "caption_only" mode nothing
+        # was typed into any app, so there's nothing for the undo hotkey
+        # to remove.
+        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+            self._last_chunk_char_count = count_typed_chars(tokens)
+        else:
+            self._last_chunk_char_count = 0
         stats.record("chunks", 1)
         stats.record("chars_typed", self._last_chunk_char_count)
         stats.record("words_typed", len(text.split()))
@@ -484,8 +531,9 @@ class VoiceTypeApp:
         if not self._pending_prefix:
             return
         tokens = [TypeText(self._pending_prefix + " ")]
-        execute(tokens)
-        self._last_chunk_char_count = count_typed_chars(tokens)
+        self._emit(tokens)
+        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+            self._last_chunk_char_count = count_typed_chars(tokens)
         self._pending_prefix = ""
 
     def undo_last_chunk(self):
@@ -673,6 +721,9 @@ class VoiceTypeApp:
 
         if "chunk_silence_timeout" in changed:
             self.recorder.chunk_silence_timeout = changed["chunk_silence_timeout"]
+
+        if "log_max_lines" in changed or "log_keep_lines" in changed:
+            configure_rotation(self.cfg.get("log_max_lines", 30_000), self.cfg.get("log_keep_lines", 10_000))
 
         if "hotkey" in changed or "undo_hotkey" in changed:
             self._rebind_hotkey()

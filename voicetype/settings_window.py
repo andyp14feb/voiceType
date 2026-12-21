@@ -45,6 +45,11 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         t("lang_auto"): None,
     }
     _LANGUAGE_LABELS = {v: k for k, v in _LANGUAGE_OPTIONS.items()}
+    _OUTPUT_MODE_OPTIONS = {
+        t("output_direct_typing"): "direct_typing",
+        t("output_caption_only"): "caption_only",
+    }
+    _OUTPUT_MODE_LABELS = {v: k for k, v in _OUTPUT_MODE_OPTIONS.items()}
 
     top = tk.Toplevel(parent_root)
     top.title(f"{t('settings_title')} (v{VERSION})")
@@ -253,6 +258,21 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
+    # ---- Dictation output: type into the active app, and/or only show
+    # it in the Live Caption window (editable, with a Copy button) ----
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    ttk.Label(frame, text=t("dictation_output")).grid(row=row, column=0, sticky="w", **pad)
+    current_output_label = _OUTPUT_MODE_LABELS.get(cfg.get("dictation_output_mode", "direct_typing"), t("output_direct_typing"))
+    output_mode_var = tk.StringVar(value=current_output_label)
+    ttk.Combobox(
+        frame, textvariable=output_mode_var, values=list(_OUTPUT_MODE_OPTIONS.keys()),
+        state="readonly", width=42,
+    ).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
     # ---- LLM paraphrase toggle + prompt ----
 
     ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
@@ -390,6 +410,31 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     cmd_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
+    # ---- Log rotation ----
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    ttk.Label(frame, text=t("log_rotation")).grid(row=row, column=0, sticky="w", **pad)
+    log_rotation_cell = ttk.Frame(frame)
+    log_rotation_cell.grid(row=row, column=1, sticky="w", **pad)
+    ttk.Label(log_rotation_cell, text=t("log_max_lines")).pack(side="left")
+    log_max_lines_var = tk.StringVar(value=str(cfg.get("log_max_lines", 30_000)))
+    ttk.Entry(log_rotation_cell, textvariable=log_max_lines_var, width=8).pack(side="left", padx=(4, 10))
+    ttk.Label(log_rotation_cell, text=t("log_keep_lines")).pack(side="left")
+    log_keep_lines_var = tk.StringVar(value=str(cfg.get("log_keep_lines", 10_000)))
+    ttk.Entry(log_rotation_cell, textvariable=log_keep_lines_var, width=8).pack(side="left", padx=(4, 0))
+    row += 1
+
+    log_rotation_note = ttk.Label(
+        frame,
+        text=t("log_rotation_note"),
+        foreground="gray",
+        justify="left",
+    )
+    log_rotation_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
     ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
     row += 1
 
@@ -468,6 +513,10 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if new_numbers != cfg.get("convert_number_words", True):
             changed["convert_number_words"] = new_numbers
 
+        new_output_mode = _OUTPUT_MODE_OPTIONS[output_mode_var.get()]
+        if new_output_mode != cfg.get("dictation_output_mode", "direct_typing"):
+            changed["dictation_output_mode"] = new_output_mode
+
         new_llm_mode = _LLM_MODE_OPTIONS[llm_mode_var.get()]
         if new_llm_mode != cfg.get("llm_mode", "original"):
             changed["llm_mode"] = new_llm_mode
@@ -478,6 +527,19 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
 
         if commands != cfg.get("voice_commands", {}):
             changed["voice_commands"] = dict(commands)
+
+        try:
+            new_log_max_lines = int(log_max_lines_var.get().strip())
+            new_log_keep_lines = int(log_keep_lines_var.get().strip())
+            if new_log_max_lines <= 0 or new_log_keep_lines <= 0 or new_log_keep_lines >= new_log_max_lines:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("VoiceType", t("save_failed", error=t("log_rotation")), parent=top)
+            return
+        if new_log_max_lines != cfg.get("log_max_lines", 30_000):
+            changed["log_max_lines"] = new_log_max_lines
+        if new_log_keep_lines != cfg.get("log_keep_lines", 10_000):
+            changed["log_keep_lines"] = new_log_keep_lines
 
         try:
             for key, value in changed.items():

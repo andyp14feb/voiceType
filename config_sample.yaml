@@ -19,8 +19,16 @@ whisper_gpu_compute_type: float16
 
 # Rotasi logs/app.log: kalau sudah lebih dari log_max_lines baris, akan
 # dipotong otomatis jadi tersisa log_keep_lines baris terakhir saja.
+# (Bisa juga diatur lewat Settings -> "Rotasi log".)
 log_max_lines: 30000
 log_keep_lines: 10000
+
+# Output dictation: "direct_typing" (ketik langsung ke app yang sedang aktif,
+# DAN tampil di jendela Live Caption kalau sedang dibuka) atau "caption_only"
+# (hanya tampil di jendela Live Caption - tidak ketik ke app manapun, teksnya
+# bisa diedit manual lalu di-copy ke app lain lewat tombol di jendela itu).
+# Bisa juga diatur lewat Settings -> "Output dictation".
+dictation_output_mode: direct_typing
 
 # Bahasa UI window Settings: "id" | "en" (ada juga tombol switch ID/EN
 # di pojok kanan atas window Settings)
@@ -37,8 +45,10 @@ openai_compat_url: ""
 openai_compat_api_key: ""
 openai_compat_model: ""
 
-# Hasil teks akhir: "original" (apa adanya) atau "paraphrase" (dikirim ke
-# LLM di atas untuk dirapikan dulu sebelum diketik).
+# Hasil teks akhir: "original" (apa adanya), "autocorrect" (LLM di atas
+# membetulkan kata yang kemungkinan salah-dengar/terpotong saja, tanpa
+# mengubah gaya bahasa/makna), atau "paraphrase" (LLM merapikan gaya
+# bahasanya, lebih bebas mengubah susunan kalimat).
 llm_mode: original
 llm_paraphrase_prompt: "Parafrase teks berikut agar lebih rapi dan natural, tanpa mengubah makna, dan balas HANYA dengan hasil parafrasenya (tanpa penjelasan tambahan):"
 
