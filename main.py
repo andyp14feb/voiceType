@@ -323,7 +323,10 @@ class VoiceTypeApp:
             self._caption_text = None
 
         self._caption_window, self._caption_text = open_live_caption_window(
-            self._tk_root, on_close=on_close
+            self._tk_root,
+            on_close=on_close,
+            get_level=lambda: self.recorder.last_rms,
+            get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
         )
 
     def _emit(self, tokens):
