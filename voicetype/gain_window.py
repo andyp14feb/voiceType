@@ -4,12 +4,15 @@ too quiet, middle = ideal, top = too loud - mirrors a real VU meter)
 plus a quick stats readout (words/uses today and the active engine).
 Runs as a Toplevel of the app's single persistent Tk root - see
 main.py's notes on why all Tk calls must happen on that one thread."""
+import time
 import tkinter as tk
 
 _WIDTH = 150
-_HEIGHT = 240
+_HEIGHT = 280
 _POLL_MS = 80
 _STATS_POLL_MS = 1000
+
+_ORANGE = "#e0a030"
 
 _RED = "#e05b5b"
 _YELLOW = "#e0c030"
@@ -31,6 +34,31 @@ _ZONES = [
 _MAX_SHOWN_MULTIPLE = 10.0  # top of the bar = this many x threshold
 
 
+def _format_processing(info) -> str:
+    """Renders the "still processing" indicator text from a get_processing()
+    dict, or "" if nothing is in flight. Kept separate from poll() so it's
+    easy to unit-test the text it produces for a given state."""
+    if not info:
+        return ""
+
+    elapsed = max(0.0, time.monotonic() - info.get("attempt_started", time.monotonic()))
+    engine = info.get("engine") or "?"
+    attempt = info.get("attempt", 1)
+    max_attempts = info.get("max_attempts", 1)
+    timeout_seconds = info.get("timeout_seconds")
+
+    lines = [f"Memproses ({engine})... {elapsed:.0f}s"]
+    if max_attempts and max_attempts > 1:
+        lines.append(f"Percobaan {attempt}/{max_attempts}")
+    if timeout_seconds:
+        remaining = timeout_seconds - elapsed
+        if remaining > 0:
+            lines.append(f"Timeout dlm {remaining:.0f}s")
+        else:
+            lines.append("Menunggu respon server...")
+    return "\n".join(lines)
+
+
 def _zone_for(multiple: float):
     for lo, hi, color, label in _ZONES:
         if lo <= multiple < hi:
@@ -38,14 +66,27 @@ def _zone_for(multiple: float):
     return _ZONES[-1][2], _ZONES[-1][3]
 
 
-def open_gain_window(parent_root: tk.Tk, get_level, get_threshold, get_stats=None, get_engine_name=None):
+def open_gain_window(
+    parent_root: tk.Tk, get_level, get_threshold, get_stats=None, get_engine_name=None,
+    get_processing=None,
+):
     """get_level() and get_threshold() are zero-arg callables returning
     the current RMS level and the vad_threshold to scale the gauge's
     zones against. get_stats() (optional) returns today's stats dict
     (see stats.py's get_today_stats) and get_engine_name() (optional)
     returns the active engine's display name - both re-read
-    periodically, not every frame. Returns the Toplevel; call
-    close_gain_window(top) to tear it down."""
+    periodically, not every frame.
+
+    get_processing() (optional) returns None when nothing is being
+    transcribed, or a dict describing the chunk currently in flight:
+    {"engine": str, "attempt": int, "max_attempts": int,
+    "timeout_seconds": float | None, "attempt_started": float (a
+    time.monotonic() timestamp)} - shown as a "still working" indicator
+    (engine, elapsed time, retry/timeout countdown) so a slow cloud
+    request doesn't look like the app silently did nothing. Read every
+    poll tick (not just periodically) so the countdown is live.
+
+    Returns the Toplevel; call close_gain_window(top) to tear it down."""
     top = tk.Toplevel(parent_root)
     top.overrideredirect(True)
     top.attributes("-topmost", True)
@@ -91,6 +132,11 @@ def open_gain_window(parent_root: tk.Tk, get_level, get_threshold, get_stats=Non
         width=_WIDTH - (bar_x1 + 18),
     )
 
+    proc_text = canvas.create_text(
+        8, _HEIGHT - 50, anchor="nw", text="", fill=_ORANGE, font=("Segoe UI", 8, "bold"),
+        justify="left", width=_WIDTH - 16,
+    )
+
     state = {"closed": False}
 
     def poll():
@@ -110,6 +156,15 @@ def open_gain_window(parent_root: tk.Tk, get_level, get_threshold, get_stats=Non
         needle_y = bar_y1 - frac * bar_height
         canvas.coords(needle, bar_x0 - 3, needle_y - 2, bar_x1 + 3, needle_y + 2)
         canvas.itemconfig(status_text, text=label, fill=color)
+
+        if get_processing is not None:
+            try:
+                info = get_processing()
+            except Exception:
+                info = None
+            canvas.itemconfig(proc_text, text=_format_processing(info))
+        else:
+            canvas.itemconfig(proc_text, text="")
 
         top.after(_POLL_MS, poll)
 

@@ -3,6 +3,19 @@
 
 $ErrorActionPreference = "Stop"
 
+# ---- Build log: every run is recorded to build_logs\, keeping only the
+# 10 most recent (older ones are deleted automatically) ----
+$buildLogsDir = Join-Path $PSScriptRoot "build_logs"
+New-Item -ItemType Directory -Force -Path $buildLogsDir | Out-Null
+$buildLogPath = Join-Path $buildLogsDir ("build_{0}.log" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+Start-Transcript -Path $buildLogPath | Out-Null
+
+trap {
+    Write-Output "Build GAGAL: $_"
+    Stop-Transcript | Out-Null
+    throw $_
+}
+
 # PyInstaller needs to delete the old dist\VoiceType\VoiceType.exe, which
 # fails with "Access is denied" if the app (or its tray icon) is still
 # running - stop it first instead of silently keeping a stale .exe.
@@ -126,3 +139,11 @@ New-Item -ItemType Directory -Force -Path dist\VoiceType\_models | Out-Null
 Copy-Item (Join-Path $modelCacheDir '*') dist\VoiceType\_models -Recurse -Force
 
 Write-Output "Selesai. Hasil build ada di dist\VoiceType\VoiceType.exe"
+
+Stop-Transcript | Out-Null
+
+# Keep only the 10 most recent build logs.
+Get-ChildItem $buildLogsDir -Filter "build_*.log" |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 10 |
+    Remove-Item -Force

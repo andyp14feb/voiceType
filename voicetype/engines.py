@@ -15,7 +15,10 @@ class WhisperLocalEngine:
         # compute_type "int8" keeps RAM/CPU usage low on a normal PC
         self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
 
-    def transcribe(self, audio: np.ndarray, sample_rate: int) -> str:
+    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None) -> str:
+        if progress_cb:
+            # Local/offline - no network round trip or timeout to report.
+            progress_cb(1, 1, None)
         try:
             segments, _ = self.model.transcribe(
                 audio,
@@ -42,6 +45,16 @@ class _OpenAICompatibleEngine:
     MAX_RETRIES = 2
     RETRY_DELAY_SECONDS = 1.0
 
+    # Dynamic timeout: a longer chunk genuinely needs more upload+inference
+    # time, so a flat timeout either times out short chunks' occasional
+    # slow responses too eagerly, or makes long chunks wait way past what
+    # a real failure would need. timeout = BASE + audio_seconds * PER_SECOND,
+    # clamped to [MIN, MAX].
+    REQUEST_TIMEOUT_BASE_SECONDS = 8.0
+    REQUEST_TIMEOUT_PER_AUDIO_SECOND = 2.0
+    REQUEST_TIMEOUT_MIN_SECONDS = 12.0
+    REQUEST_TIMEOUT_MAX_SECONDS = 45.0
+
     def __init__(self, api_key: str, api_url: str, model: str, language: str | None, provider_label: str, key_hint: str):
         if not api_key:
             raise ValueError(f"{provider_label} API key kosong di config.yaml — {key_hint}")
@@ -50,8 +63,15 @@ class _OpenAICompatibleEngine:
         self.model = model
         self.language = language
 
-    def transcribe(self, audio: np.ndarray, sample_rate: int) -> str:
+    def _request_timeout_for(self, audio_seconds: float) -> float:
+        timeout = self.REQUEST_TIMEOUT_BASE_SECONDS + audio_seconds * self.REQUEST_TIMEOUT_PER_AUDIO_SECOND
+        return min(self.REQUEST_TIMEOUT_MAX_SECONDS, max(self.REQUEST_TIMEOUT_MIN_SECONDS, timeout))
+
+    def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None) -> str:
         import requests
+
+        audio_seconds = len(audio) / sample_rate if len(audio) else 0.0
+        request_timeout = self._request_timeout_for(audio_seconds)
 
         wav_bytes = _float_audio_to_wav_bytes(audio, sample_rate)
         data = {"model": self.model}
@@ -60,6 +80,8 @@ class _OpenAICompatibleEngine:
 
         last_error = None
         for attempt in range(self.MAX_RETRIES + 1):
+            if progress_cb:
+                progress_cb(attempt + 1, self.MAX_RETRIES + 1, request_timeout)
             try:
                 files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
                 resp = requests.post(
@@ -67,7 +89,7 @@ class _OpenAICompatibleEngine:
                     headers={"Authorization": f"Bearer {self.api_key}"},
                     files=files,
                     data=data,
-                    timeout=30,
+                    timeout=request_timeout,
                 )
                 resp.raise_for_status()
                 return resp.json().get("text", "").strip()

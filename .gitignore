@@ -20,3 +20,6 @@ _models_cache/
 build/
 dist/
 dist_installer/
+
+# Build run logs (last 10 kept automatically by build.ps1)
+build_logs/

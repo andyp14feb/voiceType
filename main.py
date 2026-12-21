@@ -121,6 +121,13 @@ class VoiceTypeApp:
         self._tk_root = None  # created on the main thread in run()
         self._gain_window = None
 
+        # Set while a chunk is actually in flight to the transcription
+        # engine (dict; see gain_window.open_gain_window's get_processing
+        # docstring), None when idle - lets the gain window show a "still
+        # working" indicator instead of going silent during a slow cloud
+        # request.
+        self._processing_status = None
+
         self._pressed_mouse_buttons: set = set()
         self._mouse_combo = self._parse_mouse_combo(cfg.get("push_to_talk_mouse_button"))
 
@@ -277,6 +284,7 @@ class VoiceTypeApp:
             get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
             get_stats=stats.get_today_stats,
             get_engine_name=lambda: ENGINE_LABELS.get(self.cfg.get("engine"), self.cfg.get("engine")),
+            get_processing=lambda: self._processing_status,
         )
 
     def _close_gain_window(self):
@@ -316,9 +324,22 @@ class VoiceTypeApp:
         self.is_recording = False
         self.tray.set_listening(False)
         self.recorder.stop()  # flushes any trailing in-progress chunk into the queue
+        # Don't close the gain window yet if a chunk is still queued or
+        # being transcribed - _maybe_close_gain_window_if_idle() (called
+        # from _process()) closes it once everything has actually
+        # finished, so the "still processing" indicator stays visible
+        # instead of silently disappearing while a slow request is in
+        # flight.
+        self._maybe_close_gain_window_if_idle()
+        log("[VoiceType] Berhenti mendengarkan.")
+
+    def _maybe_close_gain_window_if_idle(self):
+        if self.is_recording or self._processing_status is not None:
+            return
+        if not self.recorder.chunks.empty():
+            return
         if self._tk_root is not None:
             self._tk_root.after(0, self._close_gain_window)
-        log("[VoiceType] Berhenti mendengarkan.")
 
     def _idle_timeout_watchdog(self):
         """Toggle-mode sessions have no "release to stop" like hold/mouse
@@ -354,23 +375,37 @@ class VoiceTypeApp:
         min_speech_rms = self.cfg.get("min_speech_rms", MIN_SPEECH_RMS)
         if rms < min_speech_rms or duration < MIN_SPEECH_SECONDS:
             log(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
+            self._maybe_close_gain_window_if_idle()
             return
 
         self._last_chunk_audio = audio.copy()
         self._last_chunk_sample_rate = sample_rate
 
+        def _on_attempt(attempt, max_attempts, timeout_seconds):
+            self._processing_status = {
+                "engine": ENGINE_LABELS.get(self.cfg.get("engine"), self.cfg.get("engine")),
+                "attempt": attempt,
+                "max_attempts": max_attempts,
+                "timeout_seconds": timeout_seconds,
+                "attempt_started": time.monotonic(),
+            }
+
         t0 = time.monotonic()
         try:
-            text = self.engine.transcribe(audio, sample_rate)
-        except Exception as e:
-            log(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
-            if not self._fallback_engine_once():
-                return
             try:
-                text = self.engine.transcribe(audio, sample_rate)
-            except Exception as e2:
-                log(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
-                return
+                text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt)
+            except Exception as e:
+                log(f"[VoiceType] Error transkripsi ({self.cfg.get('engine')}): {e}")
+                if not self._fallback_engine_once():
+                    return
+                try:
+                    text = self.engine.transcribe(audio, sample_rate, progress_cb=_on_attempt)
+                except Exception as e2:
+                    log(f"[VoiceType] Error transkripsi (setelah fallback): {e2}")
+                    return
+        finally:
+            self._processing_status = None
+            self._maybe_close_gain_window_if_idle()
         elapsed = time.monotonic() - t0
 
         if not text:
