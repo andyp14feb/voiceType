@@ -2,11 +2,20 @@
 # Copy file ini jadi "config.yaml" lalu isi groq_api_key kamu sendiri.
 # config.yaml tidak di-commit ke git (lihat .gitignore) karena isinya API key.
 
-# Engine aktif: "whisper_small" | "whisper_medium" | "groq" | "openai" | "openai_compatible"
+# Engine aktif: "whisper_small" | "whisper_medium" | "whisper_large_gpu" |
+# "groq" | "openai" | "openai_compatible"
+# "whisper_large_gpu" butuh GPU NVIDIA + CUDA/cuDNN terpasang (lihat README) -
+# offline, paling akurat, model besar (~1.5GB, diunduh otomatis sekali saja).
 engine: groq
 
 # API key untuk engine "groq" (ambil gratis di https://console.groq.com)
 groq_api_key: ""
+
+# Tipe komputasi untuk "whisper_large_gpu" saja: "float16" (default, paling
+# akurat, butuh VRAM lebih besar ~1.5-2.5GB) atau "int8_float16" (VRAM jauh
+# lebih hemat ~0.7-1GB, akurasi sedikit turun) - pakai "int8_float16" kalau
+# GPU-nya VRAM kecil (misal laptop dengan GPU 2GB seperti GeForce MX-series).
+whisper_gpu_compute_type: float16
 
 # Rotasi logs/app.log: kalau sudah lebih dari log_max_lines baris, akan
 # dipotong otomatis jadi tersisa log_keep_lines baris terakhir saja.

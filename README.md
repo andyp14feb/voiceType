@@ -118,18 +118,36 @@ up to date dan hanya mau build ulang installer-nya saja, pakai
 
 ## B. Pilih Engine (mesin pengenal suara)
 
-Ada 3 pilihan, bisa diganti kapan saja lewat tray menu (klik kanan ikon →
-**Engine**) tanpa perlu restart aplikasi:
+Bisa diganti kapan saja lewat tray menu (klik kanan ikon → **Engine**)
+tanpa perlu restart aplikasi:
 
-| Engine           | Jalan di     | Kecepatan          | Kebutuhan                        |
-|------------------|--------------|--------------------|-----------------------------------|
-| `whisper_small`  | Offline (PC) | Sedang             | Gratis, download model ±150MB sekali |
-| `whisper_medium` | Offline (PC) | Lebih akurat, berat | Gratis, ±1.5GB, **butuh RAM besar** — hindari kalau RAM free < 4GB |
-| `groq`           | Cloud        | **Paling cepat & akurat** | Gratis (ada limit harian), butuh internet + API key |
-| `openai`         | Cloud        | Cepat & akurat | Berbayar (tidak ada free tier), butuh internet + API key |
+| Engine              | Jalan di         | Kecepatan          | Kebutuhan                        |
+|---------------------|------------------|--------------------|-----------------------------------|
+| `whisper_small`     | Offline (PC)     | Sedang             | Gratis, download model ±150MB sekali |
+| `whisper_medium`    | Offline (PC)     | Lebih akurat, berat | Gratis, ±1.5GB, **butuh RAM besar** — hindari kalau RAM free < 4GB |
+| `whisper_large_gpu` | Offline (GPU NVIDIA) | **Paling akurat, cepat kalau ada GPU** | Gratis, ±1.5GB, **butuh GPU NVIDIA + CUDA/cuDNN** |
+| `groq`              | Cloud            | **Paling cepat & akurat** | Gratis (ada limit harian), butuh internet + API key |
+| `openai`            | Cloud            | Cepat & akurat | Berbayar (tidak ada free tier), butuh internet + API key |
 
 **Rekomendasi:** pakai `groq` kalau ada internet — jauh lebih cepat dan
 lebih akurat untuk Bahasa Indonesia dibanding model offline di PC biasa.
+Kalau tidak mau bergantung pada cloud dan PC-nya punya GPU NVIDIA, pakai
+`whisper_large_gpu` — akurasinya mendekati `groq` tanpa kirim audio keluar PC.
+
+**Soal `whisper_large_gpu` (GPU NVIDIA):**
+- Butuh driver NVIDIA + CUDA 12 dan cuDNN 9 yang terlihat oleh Python
+  (lewat CUDA Toolkit yang terpasang di sistem, atau cukup
+  `pip install nvidia-cublas-cu12 nvidia-cudnn-cu9` di `venv` kalau tidak mau
+  install CUDA Toolkit penuh).
+- Model `large-v3-turbo` (±1.5GB) didownload otomatis sekali saat pertama kali
+  engine ini dipakai (lewat `faster-whisper`/Hugging Face, sama seperti
+  `whisper_small`/`whisper_medium`).
+- GPU VRAM kecil (misal laptop dengan GPU 2GB seperti GeForce MX-series)?
+  Set `whisper_gpu_compute_type: int8_float16` di `config.yaml` (default-nya
+  `float16`, butuh VRAM lebih besar) - lebih hemat VRAM, akurasi sedikit turun.
+- Kalau GPU/CUDA tidak terdeteksi atau gagal dimuat, VoiceType otomatis
+  fallback ke `whisper_small` (lihat bagian "Ketahanan engine" di bawah) -
+  cek `logs/app.log` (tray → **Lihat log...**) untuk pesan error detailnya.
 
 Cara dapat API key Groq (gratis):
 1. Klik kanan ikon tray → **Settings...**

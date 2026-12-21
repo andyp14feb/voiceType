@@ -40,6 +40,7 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("min_speech_rms", 0.0015)
     cfg.setdefault("chunk_silence_timeout", 0.3)
     cfg.setdefault("chunk_max_seconds", 8.0)
+    cfg.setdefault("whisper_gpu_compute_type", "float16")
     cfg.setdefault("auto_calibrate_mic", True)
     cfg.setdefault("show_gain_window", True)
     cfg.setdefault("convert_number_words", True)

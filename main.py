@@ -78,6 +78,7 @@ ENGINE_FALLBACK = {
     "groq": "whisper_small",
     "openai": "whisper_small",
     "whisper_medium": "whisper_small",
+    "whisper_large_gpu": "whisper_small",
 }
 
 # After an automatic fallback, don't hammer the preferred engine on every

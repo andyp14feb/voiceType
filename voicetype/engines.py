@@ -6,14 +6,24 @@ import numpy as np
 
 
 class WhisperLocalEngine:
-    """Offline, free, runs on CPU. Uses faster-whisper."""
+    """Offline, free. Uses faster-whisper - on CPU (int8, low RAM/CPU
+    usage) by default, or on an NVIDIA GPU (float16, needs CUDA +
+    cuDNN) when device="cuda"."""
 
-    def __init__(self, model_size: str = "small", language: str | None = None):
+    def __init__(self, model_size: str = "small", language: str | None = None, device: str = "cpu", compute_type: str = "int8"):
         from faster_whisper import WhisperModel
 
         self.language = language
-        # compute_type "int8" keeps RAM/CPU usage low on a normal PC
-        self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        try:
+            self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        except Exception as e:
+            if device == "cuda":
+                raise RuntimeError(
+                    f"Gagal memuat model {model_size!r} di GPU (CUDA): {e}. "
+                    "Pastikan driver NVIDIA + CUDA/cuDNN terpasang, atau pakai engine offline CPU "
+                    "(Whisper Small/Medium) sebagai gantinya."
+                ) from e
+            raise
 
     def transcribe(self, audio: np.ndarray, sample_rate: int, progress_cb=None) -> str:
         if progress_cb:
@@ -169,6 +179,11 @@ def build_engine(cfg: dict):
         return WhisperLocalEngine(model_size="small", language=language)
     if engine_name == "whisper_medium":
         return WhisperLocalEngine(model_size="medium", language=language)
+    if engine_name == "whisper_large_gpu":
+        return WhisperLocalEngine(
+            model_size="large-v3-turbo", language=language, device="cuda",
+            compute_type=cfg.get("whisper_gpu_compute_type", "float16"),
+        )
     if engine_name == "groq":
         return GroqCloudEngine(api_key=cfg.get("groq_api_key", ""), language=language)
     if engine_name == "openai":
@@ -186,5 +201,6 @@ def build_engine(cfg: dict):
         )
 
     raise ValueError(
-        f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | groq | openai | openai_compatible"
+        f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | "
+        "whisper_large_gpu | groq | openai | openai_compatible"
     )

@@ -11,6 +11,7 @@ from .version import VERSION
 ENGINE_LABELS = {
     "whisper_small": "Whisper Small (offline, cepat)",
     "whisper_medium": "Whisper Medium (offline, lebih akurat)",
+    "whisper_large_gpu": "Whisper Large-v3-turbo (offline, GPU NVIDIA)",
     "groq": "Groq Cloud (online, tercepat)",
     "openai": "OpenAI Whisper (online, berbayar)",
     "openai_compatible": "OpenAI-compatible (custom URL)",
