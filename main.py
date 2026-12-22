@@ -43,8 +43,8 @@ from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
 from voicetype.tray import TrayApp, engine_label
 from voicetype.settings_window import open_settings_window
-from voicetype.gain_window import open_gain_window, close_gain_window
 from voicetype.live_caption_window import open_live_caption_window, apply_tokens as apply_caption_tokens
+from voicetype.result_window import show_text_result
 
 _MOUSE_BUTTONS = {
     "left": mouse.Button.left,
@@ -121,20 +121,20 @@ class VoiceTypeApp:
         self._settings_open = False
         self._hotkey_listener = None
         self._tk_root = None  # created on the main thread in run()
-        self._gain_window = None
 
-        # The "Live Caption" window - unlike the gain window, this one
-        # stays open across recording sessions (a running scratchpad the
-        # user edits/copies from), so it's only ever created once and
-        # torn down when the user closes it themselves.
+        # The "Live Caption" window: mic gauge + waveform + stats +
+        # caption text, all in one window. Stays open across recording
+        # sessions (a running scratchpad the user edits/copies from), so
+        # it's only ever created once and torn down when the user closes
+        # it themselves.
         self._caption_window = None
         self._caption_text = None
 
         # Set while a chunk is actually in flight to the transcription
-        # engine (dict; see gain_window.open_gain_window's get_processing
-        # docstring), None when idle - lets the gain window show a "still
-        # working" indicator instead of going silent during a slow cloud
-        # request.
+        # engine (dict; see live_caption_window.open_live_caption_window's
+        # get_processing docstring), None when idle - lets the caption
+        # window show a "still working" indicator instead of going
+        # silent during a slow cloud request.
         self._processing_status = None
 
         # Last bit of raw transcript text from this session, passed back
@@ -291,30 +291,17 @@ class VoiceTypeApp:
         self.is_recording = True
         self.tray.set_listening(True)
         self.recorder.start()
-        if self.cfg.get("show_gain_window", True) and self._tk_root is not None:
-            self._tk_root.after(0, self._open_gain_window)
         if self._tk_root is not None:
             self._tk_root.after(0, self._ensure_caption_window)
         log("[VoiceType] Mendengarkan... (bicara, akan diketik bertahap tiap kamu berhenti sejenak)")
 
-    def _open_gain_window(self):
-        if self._gain_window is not None:
-            return
-        self._gain_window = open_gain_window(
-            self._tk_root,
-            get_level=lambda: self.recorder.last_rms,
-            get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
-            get_stats=stats.get_today_stats,
-            get_engine_name=lambda: engine_label(self.cfg.get("engine")),
-            get_processing=lambda: self._processing_status,
-        )
-
     def _ensure_caption_window(self):
         """Opens the Live Caption window if it isn't already open - safe
         to call on every session start, since it's a no-op once it
-        exists. Unlike the gain window, this one is never auto-closed:
-        it's a running scratchpad the user edits/copies from, torn down
-        only when they close it themselves (see on_close below)."""
+        exists. This window is never auto-closed: it's a running
+        scratchpad (with mic gauge/waveform/stats alongside the caption
+        text) the user edits/copies from, torn down only when they close
+        it themselves (see on_close below)."""
         if self._caption_window is not None:
             return
 
@@ -322,11 +309,15 @@ class VoiceTypeApp:
             self._caption_window = None
             self._caption_text = None
 
+        show_meter = self.cfg.get("show_gain_window", True)
         self._caption_window, self._caption_text = open_live_caption_window(
             self._tk_root,
             on_close=on_close,
-            get_level=lambda: self.recorder.last_rms,
-            get_threshold=lambda: self.cfg.get("vad_threshold", 0.002),
+            get_level=(lambda: self.recorder.last_rms) if show_meter else None,
+            get_threshold=(lambda: self.cfg.get("vad_threshold", 0.002)) if show_meter else None,
+            get_stats=stats.get_today_stats,
+            get_engine_name=lambda: engine_label(self.cfg.get("engine")),
+            get_processing=lambda: self._processing_status,
         )
 
     def _emit(self, tokens):
@@ -337,15 +328,30 @@ class VoiceTypeApp:
           open.
         - "caption_only": Live Caption window only - no OS keystrokes at
           all, so dictating doesn't touch whatever app currently has
-          focus."""
-        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+          focus. Copy manually from there when you want it elsewhere.
+        - "clipboard": like "caption_only" (no OS keystrokes), but also
+          copies the caption window's full text to the clipboard after
+          every chunk, so pasting elsewhere always has the latest text
+          without having to click the Copy button yourself."""
+        mode = self.cfg.get("dictation_output_mode", "direct_typing")
+        if mode == "direct_typing":
             execute(tokens)
         if self._caption_text is not None and self._tk_root is not None:
-            self._tk_root.after(0, lambda t=tokens: apply_caption_tokens(self._caption_text, t))
+            def _apply_and_mirror(t=tokens, mode=mode):
+                apply_caption_tokens(self._caption_text, t)
+                if mode == "clipboard":
+                    self._copy_caption_to_clipboard()
+            self._tk_root.after(0, _apply_and_mirror)
 
-    def _close_gain_window(self):
-        close_gain_window(self._gain_window)
-        self._gain_window = None
+    def _copy_caption_to_clipboard(self):
+        if self._caption_text is None or self._tk_root is None:
+            return
+        try:
+            content = self._caption_text.get("1.0", "end-1c")
+            self._tk_root.clipboard_clear()
+            self._tk_root.clipboard_append(content)
+        except tk.TclError:
+            pass
 
     def _maybe_revert_to_preferred(self):
         """If we're currently on a fallback engine (not the user's actual
@@ -380,22 +386,7 @@ class VoiceTypeApp:
         self.is_recording = False
         self.tray.set_listening(False)
         self.recorder.stop()  # flushes any trailing in-progress chunk into the queue
-        # Don't close the gain window yet if a chunk is still queued or
-        # being transcribed - _maybe_close_gain_window_if_idle() (called
-        # from _process()) closes it once everything has actually
-        # finished, so the "still processing" indicator stays visible
-        # instead of silently disappearing while a slow request is in
-        # flight.
-        self._maybe_close_gain_window_if_idle()
         log("[VoiceType] Berhenti mendengarkan.")
-
-    def _maybe_close_gain_window_if_idle(self):
-        if self.is_recording or self._processing_status is not None:
-            return
-        if not self.recorder.chunks.empty():
-            return
-        if self._tk_root is not None:
-            self._tk_root.after(0, self._close_gain_window)
 
     def _idle_timeout_watchdog(self):
         """Toggle-mode sessions have no "release to stop" like hold/mouse
@@ -431,7 +422,6 @@ class VoiceTypeApp:
         min_speech_rms = self.cfg.get("min_speech_rms", MIN_SPEECH_RMS)
         if rms < min_speech_rms or duration < MIN_SPEECH_SECONDS:
             log(f"[VoiceType] (dilewati: {duration:.2f}s, rms={rms:.4f} - terlalu pelan/singkat)")
-            self._maybe_close_gain_window_if_idle()
             return
 
         self._last_chunk_audio = audio.copy()
@@ -463,7 +453,6 @@ class VoiceTypeApp:
                     return
         finally:
             self._processing_status = None
-            self._maybe_close_gain_window_if_idle()
         elapsed = time.monotonic() - t0
 
         if not text:
@@ -516,10 +505,10 @@ class VoiceTypeApp:
         tokens = parse(text, voice_commands)
         tokens, self._capitalize_next = apply_capitalization(tokens, self._capitalize_next)
         self._emit(tokens)
-        # Only OS keystrokes are undoable - in "caption_only" mode nothing
-        # was typed into any app, so there's nothing for the undo hotkey
-        # to remove.
-        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+        # Only OS keystrokes are undoable - in "caption_only"/"clipboard"
+        # mode nothing was typed into any app, so there's nothing for the
+        # undo hotkey to remove.
+        if self.cfg.get("dictation_output_mode", "direct_typing") == "direct_typing":
             self._last_chunk_char_count = count_typed_chars(tokens)
         else:
             self._last_chunk_char_count = 0
@@ -535,7 +524,7 @@ class VoiceTypeApp:
             return
         tokens = [TypeText(self._pending_prefix + " ")]
         self._emit(tokens)
-        if self.cfg.get("dictation_output_mode", "direct_typing") != "caption_only":
+        if self.cfg.get("dictation_output_mode", "direct_typing") == "direct_typing":
             self._last_chunk_char_count = count_typed_chars(tokens)
         self._pending_prefix = ""
 
@@ -677,8 +666,7 @@ class VoiceTypeApp:
         self._tk_root.after(0, lambda: self._show_compare_result(text))
 
     def _show_compare_result(self, text: str):
-        from tkinter import messagebox
-        messagebox.showinfo("VoiceType - Bandingkan chunk terakhir", text)
+        show_text_result(self._tk_root, "VoiceType - Bandingkan chunk terakhir", text)
 
     def show_about(self):
         if self._tk_root is None:

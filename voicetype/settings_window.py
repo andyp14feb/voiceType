@@ -3,6 +3,12 @@
 Runs as a Toplevel on the app's single persistent Tk root (see main.py) -
 Tkinter is not thread-safe, so this must only ever be built/touched from
 the thread running that root's mainloop.
+
+Laid out as a ttk.Notebook with one tab per topic (API/engine, hotkeys,
+dictation behavior, LLM, voice commands, log & backup) instead of one
+long scrolling page - each tab is short enough to fit without scrolling,
+and Save/Cancel stay visible below the tabs regardless of which one is
+open.
 """
 import os
 import shutil
@@ -48,58 +54,21 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     _OUTPUT_MODE_OPTIONS = {
         t("output_direct_typing"): "direct_typing",
         t("output_caption_only"): "caption_only",
+        t("output_clipboard"): "clipboard",
     }
     _OUTPUT_MODE_LABELS = {v: k for k, v in _OUTPUT_MODE_OPTIONS.items()}
 
     top = tk.Toplevel(parent_root)
     top.title(f"{t('settings_title')} (v{VERSION})")
-    top.resizable(False, True)
+    top.resizable(False, False)
     top.attributes("-topmost", True)
 
     pad = {"padx": 10, "pady": 6}
 
-    # ---- Scrollable body: a Canvas + vertical Scrollbar holding `frame`,
-    # so the window grows sideways instead of endlessly downward. ----
-
-    outer = ttk.Frame(top)
-    outer.pack(fill="both", expand=True)
-
-    canvas = tk.Canvas(outer, highlightthickness=0)
-    vscroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-    canvas.configure(yscrollcommand=vscroll.set)
-    canvas.pack(side="left", fill="both", expand=True)
-    vscroll.pack(side="right", fill="y")
-
-    frame = ttk.Frame(canvas)
-    frame_window = canvas.create_window((0, 0), window=frame, anchor="nw")
-
-    def _on_frame_configure(event=None):
-        canvas.configure(scrollregion=canvas.bbox("all"))
-
-    def _on_canvas_configure(event):
-        canvas.itemconfig(frame_window, width=event.width)
-
-    frame.bind("<Configure>", _on_frame_configure)
-    canvas.bind("<Configure>", _on_canvas_configure)
-
-    def _on_mousewheel(event):
-        canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-    canvas.bind_all("<MouseWheel>", _on_mousewheel)
-
-    def _fit_window_height():
-        top.update_idletasks()
-        screen_h = top.winfo_screenheight()
-        desired_h = min(frame.winfo_reqheight() + 20, int(screen_h * 0.85))
-        desired_w = frame.winfo_reqwidth() + vscroll.winfo_reqwidth() + 4
-        top.geometry(f"{desired_w}x{desired_h}")
-
-    top.after(0, _fit_window_height)
-
     # ---- Top bar: logo + ID/EN language switch, top-right ----
 
-    top_bar = ttk.Frame(frame)
-    top_bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(8, 0))
+    top_bar = ttk.Frame(top)
+    top_bar.pack(fill="x", padx=10, pady=(8, 0))
     top_bar.columnconfigure(0, weight=1)
 
     try:
@@ -124,7 +93,29 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     switch_label = "EN" if get_language() == "id" else "ID"
     ttk.Button(top_bar, text=switch_label, width=4, command=on_switch_language).grid(row=0, column=2, sticky="e")
 
-    row = 1
+    # ---- Tabbed body ----
+
+    notebook = ttk.Notebook(top)
+    notebook.pack(fill="both", expand=True, padx=10, pady=(6, 0))
+
+    tab_api = ttk.Frame(notebook)
+    tab_hotkey = ttk.Frame(notebook)
+    tab_dictation = ttk.Frame(notebook)
+    tab_llm = ttk.Frame(notebook)
+    tab_commands = ttk.Frame(notebook)
+    tab_backup = ttk.Frame(notebook)
+
+    notebook.add(tab_api, text=t("tab_api"))
+    notebook.add(tab_hotkey, text=t("tab_hotkey"))
+    notebook.add(tab_dictation, text=t("tab_dictation"))
+    notebook.add(tab_llm, text=t("tab_llm"))
+    notebook.add(tab_commands, text=t("tab_commands"))
+    notebook.add(tab_backup, text=t("tab_backup"))
+
+    # ==== Tab: Engine & API ====
+
+    row = 0
+    frame = tab_api
 
     ttk.Label(frame, text=t("groq_api_key")).grid(row=row, column=0, sticky="w", **pad)
     groq_cell = ttk.Frame(frame)
@@ -177,22 +168,10 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ).grid(row=row, column=1, **pad)
     row += 1
 
-    ttk.Label(frame, text=t("chunk_silence_timeout")).grid(row=row, column=0, sticky="w", **pad)
-    chunk_silence_var = tk.StringVar(value=str(cfg.get("chunk_silence_timeout", 0.45)))
-    ttk.Entry(frame, textvariable=chunk_silence_var, width=10).grid(row=row, column=1, sticky="w", **pad)
-    row += 1
+    # ==== Tab: Hotkey ====
 
-    chunk_silence_note = ttk.Label(
-        frame,
-        text=t("chunk_silence_timeout_note"),
-        foreground="gray",
-        justify="left",
-    )
-    chunk_silence_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
-    row += 1
-
-    # ---- Assign-by-action fields, grouped: toggle mode vs hold-to-talk mode,
-    # each split into keyboard / mouse ----
+    row = 0
+    frame = tab_hotkey
 
     def _assign_row(container, label_text, initial_value, capture_fn, grid_row):
         ttk.Label(container, text=label_text).grid(row=grid_row, column=0, sticky="w", **pad)
@@ -223,43 +202,40 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     hold_mouse_var = _assign_row(hold_group, t("mouse"), cfg.get("push_to_talk_mouse_button"), capture_mouse_combo, 1)
     row += 1
 
-    note = ttk.Label(
-        frame,
-        text=t("assign_note"),
-        foreground="gray",
-        justify="left",
-    )
-    note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Label(
+        frame, text=t("assign_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
-    # ---- Dictation cleanup toggles ----
+    # ==== Tab: Dictation (cleanup toggles, chunk timeout, output mode) ====
+
+    row = 0
+    frame = tab_dictation
+
+    ttk.Label(frame, text=t("chunk_silence_timeout")).grid(row=row, column=0, sticky="w", **pad)
+    chunk_silence_var = tk.StringVar(value=str(cfg.get("chunk_silence_timeout", 0.45)))
+    ttk.Entry(frame, textvariable=chunk_silence_var, width=10).grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(
+        frame, text=t("chunk_silence_timeout_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
 
     ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
     row += 1
 
     newline_var = tk.BooleanVar(value=cfg.get("newline_between_sessions", True))
-    ttk.Checkbutton(
-        frame, text=t("cleanup_newline"),
-        variable=newline_var,
-    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Checkbutton(frame, text=t("cleanup_newline"), variable=newline_var).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
     stutter_var = tk.BooleanVar(value=cfg.get("remove_stutter_words", True))
-    ttk.Checkbutton(
-        frame, text=t("cleanup_stutter"),
-        variable=stutter_var,
-    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Checkbutton(frame, text=t("cleanup_stutter"), variable=stutter_var).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
     numbers_var = tk.BooleanVar(value=cfg.get("convert_number_words", True))
-    ttk.Checkbutton(
-        frame, text=t("cleanup_numbers"),
-        variable=numbers_var,
-    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Checkbutton(frame, text=t("cleanup_numbers"), variable=numbers_var).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
-
-    # ---- Dictation output: type into the active app, and/or only show
-    # it in the Live Caption window (editable, with a Copy button) ----
 
     ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
     row += 1
@@ -273,10 +249,10 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ).grid(row=row, column=1, sticky="w", **pad)
     row += 1
 
-    # ---- LLM paraphrase toggle + prompt ----
+    # ==== Tab: LLM ====
 
-    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
-    row += 1
+    row = 0
+    frame = tab_llm
 
     ttk.Label(frame, text=t("llm_result")).grid(row=row, column=0, sticky="w", **pad)
     current_llm_label = _LLM_MODE_LABELS.get(cfg.get("llm_mode", "original"), t("llm_original"))
@@ -288,33 +264,28 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     row += 1
 
     ttk.Label(frame, text=t("llm_prompt")).grid(row=row, column=0, sticky="nw", **pad)
-    prompt_text = tk.Text(frame, width=40, height=4, wrap="word")
+    prompt_text = tk.Text(frame, width=40, height=5, wrap="word")
     prompt_text.insert("1.0", cfg.get("llm_paraphrase_prompt", ""))
     prompt_text.grid(row=row, column=1, sticky="w", **pad)
     row += 1
 
-    llm_note = ttk.Label(
-        frame,
-        text=t("llm_note"),
-        foreground="gray",
-        justify="left",
-    )
-    llm_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Label(
+        frame, text=t("llm_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
-    # ---- Voice commands editor (kata kode suara -> aksi) ----
+    # ==== Tab: Voice commands ====
 
+    row = 0
+    frame = tab_commands
     commands = dict(cfg.get("voice_commands", {}))
-
-    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
-    row += 1
 
     ttk.Label(frame, text=t("voice_commands")).grid(row=row, column=0, sticky="nw", **pad)
 
     cmd_cell = ttk.Frame(frame)
     cmd_cell.grid(row=row, column=1, sticky="w", **pad)
 
-    cmd_listbox = tk.Listbox(cmd_cell, width=32, height=6)
+    cmd_listbox = tk.Listbox(cmd_cell, width=32, height=8)
     cmd_listbox.pack(side="left")
 
     def _refresh_cmd_listbox():
@@ -401,19 +372,15 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ttk.Button(cmd_btns, text=t("remove"), command=on_remove_cmd).pack(fill="x", pady=2)
     row += 1
 
-    cmd_note = ttk.Label(
-        frame,
-        text=t("cmd_note"),
-        foreground="gray",
-        justify="left",
-    )
-    cmd_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Label(
+        frame, text=t("cmd_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
-    # ---- Log rotation ----
+    # ==== Tab: Log & Backup ====
 
-    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
-    row += 1
+    row = 0
+    frame = tab_backup
 
     ttk.Label(frame, text=t("log_rotation")).grid(row=row, column=0, sticky="w", **pad)
     log_rotation_cell = ttk.Frame(frame)
@@ -426,20 +393,57 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     ttk.Entry(log_rotation_cell, textvariable=log_keep_lines_var, width=8).pack(side="left", padx=(4, 0))
     row += 1
 
-    log_rotation_note = ttk.Label(
-        frame,
-        text=t("log_rotation_note"),
-        foreground="gray",
-        justify="left",
-    )
-    log_rotation_note.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Label(
+        frame, text=t("log_rotation_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
     row += 1
 
-    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(8, 0))
     row += 1
 
-    button_frame = ttk.Frame(frame)
-    button_frame.grid(row=row, column=0, columnspan=2, pady=10)
+    def on_export():
+        dest = filedialog.asksaveasfilename(
+            parent=top, title=t("export_title"),
+            defaultextension=".yaml", initialfile="voicetype_config_backup.yaml",
+            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
+        )
+        if not dest:
+            return
+        try:
+            shutil.copy(DEFAULT_CONFIG_PATH, dest)
+            messagebox.showinfo(
+                "VoiceType", t("export_done", dest=dest),
+                parent=top,
+            )
+        except OSError as e:
+            messagebox.showerror("VoiceType", t("export_failed", error=e), parent=top)
+
+    def on_import():
+        src = filedialog.askopenfilename(
+            parent=top, title=t("import_title"),
+            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
+        )
+        if not src:
+            return
+        if not messagebox.askyesno(
+            "VoiceType",
+            t("import_confirm"),
+            parent=top,
+        ):
+            return
+        try:
+            shutil.copy(src, DEFAULT_CONFIG_PATH)
+            messagebox.showinfo("VoiceType", t("import_done"), parent=top)
+            top.destroy()
+        except OSError as e:
+            messagebox.showerror("VoiceType", t("import_failed", error=e), parent=top)
+
+    io_frame = ttk.Frame(frame)
+    io_frame.grid(row=row, column=0, columnspan=2, pady=(10, 0), sticky="w")
+    ttk.Button(io_frame, text=t("export_settings"), command=on_export).pack(side="left", padx=5)
+    ttk.Button(io_frame, text=t("import_settings"), command=on_import).pack(side="left", padx=5)
+
+    # ==== Shared Save/Cancel bar, always visible below the tabs ====
 
     def on_save():
         changed = {}
@@ -555,51 +559,12 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
         if changed:
             on_saved(changed)
 
+    button_frame = ttk.Frame(top)
+    button_frame.pack(pady=10)
     ttk.Button(button_frame, text=t("save_all"), command=on_save).pack(side="left", padx=5)
     ttk.Button(button_frame, text=t("cancel_no_save"), command=top.destroy).pack(side="left", padx=5)
 
-    def on_export():
-        dest = filedialog.asksaveasfilename(
-            parent=top, title=t("export_title"),
-            defaultextension=".yaml", initialfile="voicetype_config_backup.yaml",
-            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
-        )
-        if not dest:
-            return
-        try:
-            shutil.copy(DEFAULT_CONFIG_PATH, dest)
-            messagebox.showinfo(
-                "VoiceType", t("export_done", dest=dest),
-                parent=top,
-            )
-        except OSError as e:
-            messagebox.showerror("VoiceType", t("export_failed", error=e), parent=top)
-
-    def on_import():
-        src = filedialog.askopenfilename(
-            parent=top, title=t("import_title"),
-            filetypes=[(t("yaml_filter"), "*.yaml"), (t("all_files_filter"), "*.*")],
-        )
-        if not src:
-            return
-        if not messagebox.askyesno(
-            "VoiceType",
-            t("import_confirm"),
-            parent=top,
-        ):
-            return
-        try:
-            shutil.copy(src, DEFAULT_CONFIG_PATH)
-            messagebox.showinfo("VoiceType", t("import_done"), parent=top)
-            top.destroy()
-        except OSError as e:
-            messagebox.showerror("VoiceType", t("import_failed", error=e), parent=top)
-
-    io_frame = ttk.Frame(frame)
-    io_frame.grid(row=row + 1, column=0, columnspan=2, pady=(0, 10))
-    ttk.Button(io_frame, text=t("export_settings"), command=on_export).pack(side="left", padx=5)
-    ttk.Button(io_frame, text=t("import_settings"), command=on_import).pack(side="left", padx=5)
-
+    top.update_idletasks()
     top.lift()
     top.focus_force()
     return top

@@ -6,6 +6,12 @@ crashes the UI."""
 
 _STRINGS = {
     "settings_title": {"id": "VoiceType - Pengaturan", "en": "VoiceType - Settings"},
+    "tab_api": {"id": "Engine & API", "en": "Engine & API"},
+    "tab_hotkey": {"id": "Hotkey", "en": "Hotkey"},
+    "tab_dictation": {"id": "Dikte", "en": "Dictation"},
+    "tab_llm": {"id": "LLM", "en": "LLM"},
+    "tab_commands": {"id": "Perintah Suara", "en": "Voice Commands"},
+    "tab_backup": {"id": "Log & Backup", "en": "Log & Backup"},
     "groq_api_key": {"id": "Groq API key:", "en": "Groq API key:"},
     "get_my_api_key": {"id": "Ambil API key", "en": "Get my API key"},
     "openai_api_key": {"id": "OpenAI API key:", "en": "OpenAI API key:"},
@@ -120,6 +126,10 @@ _STRINGS = {
     "output_caption_only": {
         "id": "Hanya di jendela Live Caption (copy manual ke app lain)",
         "en": "Live Caption window only (copy manually to another app)",
+    },
+    "output_clipboard": {
+        "id": "Hanya di jendela Live Caption + otomatis copy ke clipboard",
+        "en": "Live Caption window only + auto-copy to clipboard",
     },
     "log_rotation": {"id": "Rotasi log:", "en": "Log rotation:"},
     "log_max_lines": {"id": "Potong log kalau lebih dari (baris):", "en": "Trim log once over (lines):"},
