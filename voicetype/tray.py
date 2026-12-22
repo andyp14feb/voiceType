@@ -1,5 +1,9 @@
 """System tray icon: shows listening status, lets you switch engine, and
-opens the settings window. Right-click for the menu."""
+opens the settings window. Right-click for the menu.
+
+Kept deliberately short - Engine, Settings, Quit - everything else
+(stats, compare, log, about) lives in a tab of the Settings window
+instead of cluttering this menu."""
 import os
 import sys
 import threading
@@ -73,15 +77,11 @@ def _make_icon(color: str) -> Image.Image:
 
 
 class TrayApp:
-    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings, on_show_stats=None, on_show_about=None, on_compare_last_chunk=None, on_show_log=None):
+    def __init__(self, on_quit, on_switch_engine, get_current_engine, on_open_settings):
         self._on_quit = on_quit
         self._on_switch_engine = on_switch_engine
         self._get_current_engine = get_current_engine
         self._on_open_settings = on_open_settings
-        self._on_show_stats = on_show_stats
-        self._on_show_about = on_show_about
-        self._on_compare_last_chunk = on_compare_last_chunk
-        self._on_show_log = on_show_log
 
         # text=a lambda (not a plain string) is re-evaluated by pystray
         # every time the menu is rendered, so these stay in sync with the
@@ -109,10 +109,6 @@ class TrayApp:
                 pystray.MenuItem(f"VoiceType v{VERSION}", None, enabled=False),
                 pystray.MenuItem(lambda _item: t("tray_engine"), pystray.Menu(*engine_items)),
                 pystray.MenuItem(lambda _item: t("tray_settings"), self._open_settings),
-                pystray.MenuItem(lambda _item: t("tray_stats"), self._show_stats),
-                pystray.MenuItem(lambda _item: t("tray_compare"), self._compare_last_chunk),
-                pystray.MenuItem(lambda _item: t("tray_log"), self._show_log),
-                pystray.MenuItem(lambda _item: t("tray_about"), self._show_about),
                 pystray.MenuItem(lambda _item: t("tray_quit"), self._quit),
             ),
         )
@@ -133,22 +129,6 @@ class TrayApp:
 
     def _open_settings(self, icon, item):
         self._on_open_settings()
-
-    def _show_stats(self, icon, item):
-        if self._on_show_stats:
-            self._on_show_stats()
-
-    def _show_about(self, icon, item):
-        if self._on_show_about:
-            self._on_show_about()
-
-    def _compare_last_chunk(self, icon, item):
-        if self._on_compare_last_chunk:
-            self._on_compare_last_chunk()
-
-    def _show_log(self, icon, item):
-        if self._on_show_log:
-            self._on_show_log()
 
     def _quit(self, *_):
         self._on_quit()

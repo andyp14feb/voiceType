@@ -111,10 +111,6 @@ class VoiceTypeApp:
             on_switch_engine=self.switch_engine,
             get_current_engine=lambda: self.cfg.get("engine"),
             on_open_settings=self.open_settings,
-            on_show_stats=self.show_stats,
-            on_show_about=self.show_about,
-            on_compare_last_chunk=self.compare_last_chunk,
-            on_show_log=self.show_log,
         )
         self._quitting = False
         self._engine_lock = threading.Lock()
@@ -697,7 +693,13 @@ class VoiceTypeApp:
             self._settings_open = False
 
         try:
-            top = open_settings_window(self._tk_root, self.cfg, on_saved=self._apply_settings_changes)
+            top = open_settings_window(
+                self._tk_root, self.cfg, on_saved=self._apply_settings_changes,
+                on_show_stats=self.show_stats,
+                on_show_about=self.show_about,
+                on_compare_last_chunk=self.compare_last_chunk,
+                on_show_log=self.show_log,
+            )
             top.bind("<Destroy>", lambda e: clear_flag() if e.widget is top else None)
         except Exception as e:
             log(f"[VoiceType] Gagal membuka settings: {e}")

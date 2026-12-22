@@ -12,6 +12,7 @@ _STRINGS = {
     "tab_llm": {"id": "LLM", "en": "LLM"},
     "tab_commands": {"id": "Perintah Suara", "en": "Voice Commands"},
     "tab_backup": {"id": "Log & Backup", "en": "Log & Backup"},
+    "tab_more": {"id": "Statistik & Lainnya", "en": "Stats & More"},
     "groq_api_key": {"id": "Groq API key:", "en": "Groq API key:"},
     "get_my_api_key": {"id": "Ambil API key", "en": "Get my API key"},
     "openai_api_key": {"id": "OpenAI API key:", "en": "OpenAI API key:"},

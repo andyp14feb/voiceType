@@ -32,11 +32,19 @@ else:
 _LOGO_PATH = os.path.join(_BASE_DIR, "voicetype", "icon.ico")
 
 
-def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
+def open_settings_window(
+    parent_root: tk.Tk, cfg: dict, on_saved,
+    on_show_stats=None, on_show_about=None, on_compare_last_chunk=None, on_show_log=None,
+):
     """Opens the settings window as a Toplevel of `parent_root`. `on_saved`
     is called (on the Tk thread) after the user clicks Save, with the dict
     of changed {key: value} pairs. Returns immediately (non-blocking) -
-    the window closes itself on Save/Cancel/X."""
+    the window closes itself on Save/Cancel/X.
+
+    on_show_stats/on_show_about/on_compare_last_chunk/on_show_log
+    (all optional, zero-arg callables) back the buttons on the "Stats &
+    More" tab - the tray menu itself only keeps Engine/Settings/Quit, so
+    these other actions live here instead."""
     set_language(cfg.get("ui_language", "id"))
 
     _LLM_MODE_OPTIONS = {
@@ -104,6 +112,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     tab_llm = ttk.Frame(notebook)
     tab_commands = ttk.Frame(notebook)
     tab_backup = ttk.Frame(notebook)
+    tab_more = ttk.Frame(notebook)
 
     notebook.add(tab_api, text=t("tab_api"))
     notebook.add(tab_hotkey, text=t("tab_hotkey"))
@@ -111,6 +120,7 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     notebook.add(tab_llm, text=t("tab_llm"))
     notebook.add(tab_commands, text=t("tab_commands"))
     notebook.add(tab_backup, text=t("tab_backup"))
+    notebook.add(tab_more, text=t("tab_more"))
 
     # ==== Tab: Engine & API ====
 
@@ -442,6 +452,39 @@ def open_settings_window(parent_root: tk.Tk, cfg: dict, on_saved):
     io_frame.grid(row=row, column=0, columnspan=2, pady=(10, 0), sticky="w")
     ttk.Button(io_frame, text=t("export_settings"), command=on_export).pack(side="left", padx=5)
     ttk.Button(io_frame, text=t("import_settings"), command=on_import).pack(side="left", padx=5)
+
+    # ==== Tab: Stats & More (used to be separate tray menu items) ====
+
+    row = 0
+    frame = tab_more
+
+    ttk.Button(
+        frame, text=t("tray_stats"),
+        command=(lambda: on_show_stats()) if on_show_stats else None,
+        state="normal" if on_show_stats else "disabled",
+    ).grid(row=row, column=0, sticky="w", **pad)
+    row += 1
+
+    ttk.Button(
+        frame, text=t("tray_compare"),
+        command=(lambda: on_compare_last_chunk()) if on_compare_last_chunk else None,
+        state="normal" if on_compare_last_chunk else "disabled",
+    ).grid(row=row, column=0, sticky="w", **pad)
+    row += 1
+
+    ttk.Button(
+        frame, text=t("tray_log"),
+        command=(lambda: on_show_log()) if on_show_log else None,
+        state="normal" if on_show_log else "disabled",
+    ).grid(row=row, column=0, sticky="w", **pad)
+    row += 1
+
+    ttk.Button(
+        frame, text=t("tray_about"),
+        command=(lambda: on_show_about()) if on_show_about else None,
+        state="normal" if on_show_about else "disabled",
+    ).grid(row=row, column=0, sticky="w", **pad)
+    row += 1
 
     # ==== Shared Save/Cancel bar, always visible below the tabs ====
 
