@@ -167,6 +167,9 @@ _STRINGS = {
     "caption_title": {"id": "VoiceType - Live Caption", "en": "VoiceType - Live Caption"},
     "caption_copy": {"id": "Copy ke clipboard", "en": "Copy to clipboard"},
     "caption_clear": {"id": "Bersihkan", "en": "Clear"},
+    "caption_lamp_listening": {"id": "Mendengarkan", "en": "Listening"},
+    "caption_lamp_processing": {"id": "Proses chunk", "en": "Processing chunk"},
+    "caption_lamp_llm": {"id": "Kirim ke LLM", "en": "Sending to LLM"},
 }
 
 _current_language = "id"

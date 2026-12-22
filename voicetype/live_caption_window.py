@@ -6,9 +6,9 @@ is a normal editable Tk Text widget: you can fix it by hand and use the
 Copy button to grab it for pasting elsewhere.
 
 This is the single window for "what's happening while I dictate": a
-mic-level gauge, a scrolling waveform history, today's stats/engine,
-a "still processing" indicator, and the caption text itself - all in
-one place instead of split across separate popups.
+mic-level gauge, engine/stats info, a row of status lamps (listening /
+processing chunk / sending to LLM / chunk progress), and the caption
+text itself - all in one place instead of split across separate popups.
 
 Stays open across recording sessions (unlike the old separate gain
 window) so text dictated across several start/stop toggles accumulates
@@ -17,7 +17,6 @@ scratchpad, not a per-session popup.
 
 Runs as a Toplevel of the app's single persistent Tk root - see
 main.py's notes on why all Tk calls must happen on that one thread."""
-import collections
 import re
 import tkinter as tk
 from tkinter import ttk
@@ -26,71 +25,90 @@ from .commands import Token, TypeText, PressKey
 from .i18n import t
 from .gain_window import _format_processing, _MAX_SHOWN_MULTIPLE
 
-_WIDTH = 420
+_WIDTH = 440
 _HEIGHT = 280
 
-# ---- Top strip: a narrow vertical gauge (quiet/ideal/loud zones, same
-# as the old gain window) next to a scrolling waveform history of the
-# same level - together they're the "mic input" visualization. ----
-_METER_HEIGHT = 70
-_GAUGE_WIDTH = 46
-_WAVE_MAX_SAMPLES = 80
-_WAVE_MAX_MULTIPLE = 10.0  # top of the meter = this many x vad_threshold
+# ---- Top row: a narrow vertical gauge (quiet/ideal/loud zones, same
+# as the old gain window) next to engine/stats info text. ----
+_METER_HEIGHT = 56
+_GAUGE_WIDTH = 40
 _METER_BG = "#1b1b1b"
-_WAVE_BAR_QUIET = "#4a4a4a"
-_WAVE_BAR_OK = "#3ba55d"
-_WAVE_BAR_LOUD = "#e0c030"
+
+# ---- Status-lamp row: 4 small colored dots + labels. ----
+_LAMP_ON = "#3ba55d"
+_LAMP_OFF = "#555555"
+_LAMP_SIZE = 10
 
 _STATUS_POLL_MS = 1000
-
-
-def _wave_bar_color(multiple: float) -> str:
-    if multiple >= 9.0:
-        return _WAVE_BAR_LOUD
-    if multiple >= 1.0:
-        return _WAVE_BAR_OK
-    return _WAVE_BAR_QUIET
+_INDICATOR_POLL_MS = 250
 
 
 def open_live_caption_window(
     parent_root: tk.Tk, on_close=None, get_level=None, get_threshold=None,
     get_stats=None, get_engine_name=None, get_processing=None,
+    get_live_status=None,
 ):
     """on_close() (optional) is called when the window is actually
     destroyed (its own close button), so the caller can drop its
     reference instead of holding on to a dead widget.
 
     get_level()/get_threshold() (optional, zero-arg callables - same
-    contract as gain_window.open_gain_window) feed the mic-level gauge
-    and scrolling waveform shown above the text. get_stats()/
-    get_engine_name()/get_processing() (all optional) feed the status
-    line below that (today's stats, active engine, "still processing"
-    indicator) - same contract as gain_window.open_gain_window had.
-    Omit any of these to leave that part blank."""
+    contract as gain_window.open_gain_window) feed the mic-level
+    gauge. get_stats()/get_engine_name()/get_processing() (all
+    optional) feed the engine/stats info text next to the gauge.
+    get_live_status() (optional, zero-arg callable returning a dict
+    with "listening"/"processing_chunk"/"llm_waiting" bools and a
+    "chunk_progress" string) feeds the status-lamp row. Omit any of
+    these to leave that part blank/off."""
     top = tk.Toplevel(parent_root)
     top.title(t("caption_title"))
-    top.geometry(f"{_WIDTH}x{_HEIGHT + _METER_HEIGHT}")
+    top.geometry(f"{_WIDTH}x{_HEIGHT + _METER_HEIGHT + 30}")
+    top.minsize(360, 260)
     top.attributes("-topmost", True)
 
+    # ---- Row 1: gauge + engine/stats info ----
     meter_frame = tk.Frame(top, bg=_METER_BG)
     meter_frame.pack(fill="x", side="top")
 
     gauge_canvas = tk.Canvas(meter_frame, width=_GAUGE_WIDTH, height=_METER_HEIGHT, bg=_METER_BG, highlightthickness=0)
     gauge_canvas.pack(side="left")
-    wave_canvas = tk.Canvas(meter_frame, width=_WIDTH - _GAUGE_WIDTH, height=_METER_HEIGHT, bg=_METER_BG, highlightthickness=0)
-    wave_canvas.pack(side="left", fill="x", expand=True)
 
-    status_text = tk.Label(
-        top, text="", justify="left", anchor="w", bg="#f0f0f0", fg="#333333",
-        font=("Segoe UI", 8), padx=8, pady=3,
+    info_text = tk.Label(
+        meter_frame, text="", justify="left", anchor="w", bg=_METER_BG, fg="#dddddd",
+        font=("Segoe UI", 9), padx=8,
     )
-    status_text.pack(fill="x", side="top")
+    info_text.pack(side="left", fill="both", expand=True)
+
+    # ---- Row 2: status lamps ----
+    lamp_frame = tk.Frame(top, bg="#f0f0f0")
+    lamp_frame.pack(fill="x", side="top")
+
+    def _make_lamp(label_text):
+        cell = tk.Frame(lamp_frame, bg="#f0f0f0")
+        cell.pack(side="left", padx=(8, 0), pady=4)
+        dot = tk.Canvas(cell, width=_LAMP_SIZE, height=_LAMP_SIZE, bg="#f0f0f0", highlightthickness=0)
+        dot.pack(side="left")
+        dot_id = dot.create_oval(1, 1, _LAMP_SIZE - 1, _LAMP_SIZE - 1, fill=_LAMP_OFF, outline="")
+        tk.Label(cell, text=label_text, bg="#f0f0f0", fg="#333333", font=("Segoe UI", 8)).pack(side="left", padx=(4, 0))
+        return dot, dot_id
+
+    lamp_listening, lamp_listening_id = _make_lamp(t("caption_lamp_listening"))
+    lamp_chunk, lamp_chunk_id = _make_lamp(t("caption_lamp_processing"))
+    lamp_llm, lamp_llm_id = _make_lamp(t("caption_lamp_llm"))
+
+    progress_label = tk.Label(
+        lamp_frame, text="", bg="#f0f0f0", fg="#666666", font=("Segoe UI", 8),
+    )
+    progress_label.pack(side="left", padx=(10, 8))
+
+    # ---- Bottom button row, packed BEFORE the text box so it always
+    # keeps its own space (packing fill+expand widgets first would
+    # otherwise claim all remaining room and squeeze this to 0px). ----
+    btn_row = ttk.Frame(top)
+    btn_row.pack(fill="x", side="bottom", padx=8, pady=8)
 
     text_box = tk.Text(top, wrap="word", undo=True, font=("Segoe UI", 11))
-    text_box.pack(fill="both", expand=True, padx=8, pady=(4, 4))
-
-    btn_row = ttk.Frame(top)
-    btn_row.pack(fill="x", padx=8, pady=(0, 8))
+    text_box.pack(fill="both", expand=True, padx=8, pady=(4, 0))
 
     def on_copy():
         content = text_box.get("1.0", "end-1c")
@@ -102,6 +120,7 @@ def open_live_caption_window(
 
     ttk.Button(btn_row, text=t("caption_copy"), command=on_copy).pack(side="left")
     ttk.Button(btn_row, text=t("caption_clear"), command=on_clear).pack(side="left", padx=(6, 0))
+    ttk.Button(btn_row, text=t("close"), command=top.destroy).pack(side="right")
 
     def _on_destroy(event):
         if event.widget is top and on_close:
@@ -110,20 +129,11 @@ def open_live_caption_window(
     top.bind("<Destroy>", _on_destroy)
 
     # ---- Vertical gauge (bottom = too quiet, top = too loud) ----
-    bar_x0, bar_x1 = 14, 32
+    bar_x0, bar_x1 = 12, 28
     bar_y0, bar_y1 = 6, _METER_HEIGHT - 6
     bar_height = bar_y1 - bar_y0
     gauge_canvas.create_rectangle(bar_x0 - 2, bar_y0 - 2, bar_x1 + 2, bar_y1 + 2, outline="#555555")
     needle = gauge_canvas.create_rectangle(bar_x0 - 3, bar_y1, bar_x1 + 3, bar_y1, outline="#ffffff", fill="#ffffff")
-
-    # ---- Scrolling waveform history, to the right of the gauge ----
-    wave_width = _WIDTH - _GAUGE_WIDTH
-    bar_w = wave_width / _WAVE_MAX_SAMPLES
-    samples = collections.deque([0.0] * _WAVE_MAX_SAMPLES, maxlen=_WAVE_MAX_SAMPLES)
-    bar_ids = [
-        wave_canvas.create_rectangle(0, 0, 0, 0, outline="", fill=_WAVE_BAR_QUIET)
-        for _ in range(_WAVE_MAX_SAMPLES)
-    ]
 
     def poll_meter():
         if not top.winfo_exists():
@@ -138,17 +148,6 @@ def open_live_caption_window(
         frac = min(1.0, multiple / _MAX_SHOWN_MULTIPLE)
         needle_y = bar_y1 - frac * bar_height
         gauge_canvas.coords(needle, bar_x0 - 3, needle_y - 2, bar_x1 + 3, needle_y + 2)
-
-        samples.append(multiple)
-        for i, m in enumerate(samples):
-            wfrac = min(1.0, m / _WAVE_MAX_MULTIPLE)
-            h = wfrac * (_METER_HEIGHT - 4)
-            x0 = i * bar_w + 1
-            x1 = x0 + max(1.0, bar_w - 1)
-            y1 = _METER_HEIGHT - 2
-            y0 = y1 - h
-            wave_canvas.coords(bar_ids[i], x0, y0, x1, y1)
-            wave_canvas.itemconfig(bar_ids[i], fill=_wave_bar_color(m))
 
         try:
             top.after(80, poll_meter)
@@ -178,14 +177,39 @@ def open_live_caption_window(
                     parts.append(proc_line)
             except Exception:
                 pass
-        status_text.config(text="  |  ".join(parts))
+        info_text.config(text="\n".join(parts))
         try:
             top.after(_STATUS_POLL_MS, poll_status)
         except tk.TclError:
             pass
 
+    def poll_indicators():
+        if not top.winfo_exists():
+            return
+        status = {}
+        if get_live_status is not None:
+            try:
+                status = get_live_status() or {}
+            except Exception:
+                status = {}
+        lamp_listening.itemconfig(
+            lamp_listening_id, fill=_LAMP_ON if status.get("listening") else _LAMP_OFF
+        )
+        lamp_chunk.itemconfig(
+            lamp_chunk_id, fill=_LAMP_ON if status.get("processing_chunk") else _LAMP_OFF
+        )
+        lamp_llm.itemconfig(
+            lamp_llm_id, fill=_LAMP_ON if status.get("llm_waiting") else _LAMP_OFF
+        )
+        progress_label.config(text=status.get("chunk_progress") or "")
+        try:
+            top.after(_INDICATOR_POLL_MS, poll_indicators)
+        except tk.TclError:
+            pass
+
     top.after(0, poll_meter)
     top.after(0, poll_status)
+    top.after(0, poll_indicators)
 
     top.lift()
     return top, text_box

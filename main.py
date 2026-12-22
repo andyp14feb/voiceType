@@ -133,6 +133,14 @@ class VoiceTypeApp:
         # silent during a slow cloud request.
         self._processing_status = None
 
+        # Live-status fields shown as indicator lamps in the caption
+        # window: whether a chunk is currently being sent to the LLM
+        # (paraphrase/autocorrect), and a short "chunk #N (antrian: M)"
+        # label set while _process() is running on a chunk.
+        self._llm_waiting = False
+        self._chunk_seq = 0
+        self._chunk_progress_text = ""
+
         # Last bit of raw transcript text from this session, passed back
         # to the engine as a "prompt"/initial_prompt hint on the next
         # chunk - each chunk is still transcribed independently (no audio
@@ -298,8 +306,11 @@ class VoiceTypeApp:
         scratchpad (with mic gauge/waveform/stats alongside the caption
         text) the user edits/copies from, torn down only when they close
         it themselves (see on_close below)."""
-        if self._caption_window is not None:
+        if self._caption_window is not None and self._caption_window.winfo_exists():
+            self._caption_window.lift()
             return
+        self._caption_window = None
+        self._caption_text = None
 
         def on_close():
             self._caption_window = None
@@ -314,7 +325,16 @@ class VoiceTypeApp:
             get_stats=stats.get_today_stats,
             get_engine_name=lambda: engine_label(self.cfg.get("engine")),
             get_processing=lambda: self._processing_status,
+            get_live_status=self._get_live_status,
         )
+
+    def _get_live_status(self):
+        return {
+            "listening": self.is_recording,
+            "processing_chunk": self._processing_status is not None,
+            "llm_waiting": self._llm_waiting,
+            "chunk_progress": self._chunk_progress_text,
+        }
 
     def _emit(self, tokens):
         """Sends `tokens` to whichever output surface(s) are active, per
@@ -423,6 +443,12 @@ class VoiceTypeApp:
         self._last_chunk_audio = audio.copy()
         self._last_chunk_sample_rate = sample_rate
 
+        self._chunk_seq += 1
+        queued = self.recorder.chunks.qsize()
+        self._chunk_progress_text = (
+            f"Chunk #{self._chunk_seq}" + (f" (antrian: {queued})" if queued else "")
+        )
+
         def _on_attempt(attempt, max_attempts, timeout_seconds):
             self._processing_status = {
                 "engine": engine_label(self.cfg.get("engine")),
@@ -449,6 +475,7 @@ class VoiceTypeApp:
                     return
         finally:
             self._processing_status = None
+            self._chunk_progress_text = ""
         elapsed = time.monotonic() - t0
 
         if not text:
@@ -476,16 +503,17 @@ class VoiceTypeApp:
             text = remove_stutter(text)
 
         llm_mode = self.cfg.get("llm_mode", "original")
-        if llm_mode == "paraphrase":
+        if llm_mode in ("paraphrase", "autocorrect"):
+            self._llm_waiting = True
             try:
-                text = llm.paraphrase(text, self.cfg)
+                if llm_mode == "paraphrase":
+                    text = llm.paraphrase(text, self.cfg)
+                else:
+                    text = llm.autocorrect(text, self.cfg)
             except Exception as e:
-                log(f"[VoiceType] Gagal parafrase, pakai teks asli: {e}")
-        elif llm_mode == "autocorrect":
-            try:
-                text = llm.autocorrect(text, self.cfg)
-            except Exception as e:
-                log(f"[VoiceType] Gagal auto-correct, pakai teks asli: {e}")
+                log(f"[VoiceType] Gagal {'parafrase' if llm_mode == 'paraphrase' else 'auto-correct'}, pakai teks asli: {e}")
+            finally:
+                self._llm_waiting = False
 
         if self._pending_prefix:
             text = f"{self._pending_prefix} {text}"
