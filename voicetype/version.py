@@ -1,11 +1,18 @@
 """App version + build info, shown in the tray's "Tentang..." dialog.
-build.ps1 writes build_info.txt next to the .exe with the actual build
-timestamp and git commit; running from source (no such file) just shows
-"development build" instead of a stale/misleading date."""
+
+Versioning: X.Y.Z, X.Y bumped manually here for a real release (Y for a
+new user-facing feature, X for a breaking change - rare), but Z (patch)
+is never hand-edited: it's always the project's total git commit count,
+so it increases by itself with every commit, with no separate bump step
+to forget. Running from source computes it live via `git`; a frozen
+build has no .git to ask, so build.ps1 bakes the computed value into
+build_info.txt at build time and this just reads it back from there.
+"""
 import os
+import subprocess
 import sys
 
-VERSION = "1.1.0"
+MAJOR_MINOR = "1.1"
 
 if getattr(sys, "frozen", False):
     _BASE_DIR = os.path.dirname(sys.executable)
@@ -28,14 +35,37 @@ def _read_build_info() -> dict:
     return info
 
 
+def _git_commit_count() -> str:
+    try:
+        result = subprocess.run(
+            ["git", "rev-list", "--count", "HEAD"],
+            cwd=_BASE_DIR, capture_output=True, text=True, timeout=5,
+        )
+        if result.returncode == 0:
+            return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "0-dev"
+
+
+def _compute_version() -> str:
+    if getattr(sys, "frozen", False):
+        # No .git next to a frozen .exe - build.ps1 already computed and
+        # stamped the full version into build_info.txt at build time.
+        version = _read_build_info().get("version")
+        return version or f"{MAJOR_MINOR}.0-unknown"
+    return f"{MAJOR_MINOR}.{_git_commit_count()}"
+
+
+VERSION = _compute_version()
+
+
 def get_build_date() -> str:
-    info = _read_build_info()
-    return info.get("date", "development build (jalan dari source, bukan .exe)")
+    return _read_build_info().get("date", "development build (jalan dari source, bukan .exe)")
 
 
 def get_build_commit() -> str:
-    info = _read_build_info()
-    return info.get("commit", "-")
+    return _read_build_info().get("commit", "-")
 
 
 def get_about_text() -> str:

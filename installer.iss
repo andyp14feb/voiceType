@@ -6,7 +6,16 @@
 ; it makes sure dist\VoiceType\ is built first.
 
 #define MyAppName "VoiceType"
-#define MyAppVersion "1.1.0"
+; Z (patch) is the project's git commit count, not hand-edited - see
+; voicetype/version.py. build_installer.ps1 reads the just-built
+; dist\VoiceType\build_info.txt and passes the real version in via
+; /DMyAppVersionOverride=X.Y.Z; this hardcoded fallback is only used if
+; installer.iss is compiled directly without going through that script.
+#ifdef MyAppVersionOverride
+  #define MyAppVersion MyAppVersionOverride
+#else
+  #define MyAppVersion "1.1.0"
+#endif
 #define MyAppPublisher "VoiceType"
 #define MyAppExeName "VoiceType.exe"
 ; Used as-is (with braces) in Pascal code below; must be double-braced

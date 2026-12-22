@@ -47,8 +47,28 @@ if (-not (Test-Path "dist\VoiceType\VoiceType.exe")) {
 
 New-Item -ItemType Directory -Force -Path dist_installer | Out-Null
 
+# Pass the just-built app's actual version (X.Y.Z, Z = git commit count -
+# see voicetype/version.py) through to the installer, so AppVersion
+# always matches what the .exe itself reports instead of a hardcoded
+# fallback in installer.iss going stale.
+$appVersion = $null
+$buildInfoPath = "dist\VoiceType\build_info.txt"
+if (Test-Path $buildInfoPath) {
+    $versionLine = Get-Content $buildInfoPath | Where-Object { $_ -match '^Version:' } | Select-Object -First 1
+    if ($versionLine) {
+        $appVersion = ($versionLine -split ':', 2)[1].Trim()
+    }
+}
+if (-not $appVersion) {
+    Write-Output "Tidak bisa membaca versi dari $buildInfoPath - installer akan pakai versi fallback di installer.iss."
+}
+
 Write-Output "Membuat installer dengan Inno Setup ..."
-& $iscc installer.iss
+if ($appVersion) {
+    & $iscc "/DMyAppVersionOverride=$appVersion" installer.iss
+} else {
+    & $iscc installer.iss
+}
 if ($LASTEXITCODE -ne 0) {
     throw "ISCC gagal (exit code $LASTEXITCODE) - lihat error di atas."
 }
