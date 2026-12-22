@@ -36,15 +36,23 @@ def _read_build_info() -> dict:
 
 
 def _git_commit_count() -> str:
-    try:
-        result = subprocess.run(
-            ["git", "rev-list", "--count", "HEAD"],
-            cwd=_BASE_DIR, capture_output=True, text=True, timeout=5,
-        )
-        if result.returncode == 0:
-            return result.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
+    """Tries twice (a transient file lock from antivirus/indexer can make
+    `git` fail once) before giving up - and when it does give up, prints
+    why instead of silently handing back "0-dev", so a bad version isn't
+    baked into a build with no trace of the cause in the build log."""
+    last_error = None
+    for _attempt in range(2):
+        try:
+            result = subprocess.run(
+                ["git", "rev-list", "--count", "HEAD"],
+                cwd=_BASE_DIR, capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0:
+                return result.stdout.strip()
+            last_error = f"git exited {result.returncode}: {result.stderr.strip()}"
+        except (OSError, subprocess.SubprocessError) as e:
+            last_error = str(e)
+    print(f"[version.py] gagal menghitung jumlah commit git, pakai '0-dev': {last_error}", file=sys.stderr)
     return "0-dev"
 
 

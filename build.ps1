@@ -153,6 +153,9 @@ New-Item -ItemType Directory -Force -Path dist\VoiceType\voicetype | Out-Null
 Copy-Item voicetype\icon.ico dist\VoiceType\voicetype\icon.ico -Force
 
 $appVersion = (venv\Scripts\python.exe -c "from voicetype.version import VERSION; print(VERSION)").Trim()
+if ($appVersion -match '-dev$|-unknown$') {
+    throw "Gagal menghitung versi dari git (dapat '$appVersion') - kemungkinan 'git' sempat gagal dipanggil (lihat pesan [version.py] di atas). Build dihentikan supaya installer TIDAK dibuat dengan versi salah. Coba jalankan lagi."
+}
 @(
     "Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     "Commit: $buildCommitTag"
