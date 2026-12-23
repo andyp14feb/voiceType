@@ -431,6 +431,21 @@ class VoiceTypeApp:
             audio = self.recorder.chunks.get()
             self._process(audio, 16000)
 
+    def _build_context_prompt(self) -> str | None:
+        """Combines the Vocabulary list (Settings -> Dikte) with the
+        rolling cross-chunk session context into one hint string for
+        engine.transcribe()'s context_prompt. Vocabulary goes first and is
+        capped short on its own so it still comes through even after
+        engines.py's own _truncate_context keeps only the tail of the
+        combined string - without that cap, a long session's growing
+        context could push the vocabulary hint out of that tail entirely,
+        silently losing it right when a long session needs it most."""
+        vocabulary = self.cfg.get("vocabulary", [])
+        vocab_hint = f"Istilah: {', '.join(vocabulary)}." if vocabulary else ""
+        vocab_hint = vocab_hint[:120]
+        tail = self._session_context.strip()[-60:] if self._session_context else ""
+        return " ".join(p for p in (vocab_hint, tail) if p) or None
+
     def _process(self, audio, sample_rate):
         duration = len(audio) / sample_rate if len(audio) else 0.0
         rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
@@ -458,7 +473,7 @@ class VoiceTypeApp:
                 "attempt_started": time.monotonic(),
             }
 
-        context_prompt = self._session_context
+        context_prompt = self._build_context_prompt()
 
         t0 = time.monotonic()
         try:

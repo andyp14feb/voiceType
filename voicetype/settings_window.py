@@ -263,6 +263,20 @@ def open_settings_window(
     ).grid(row=row, column=1, sticky="w", **pad)
     row += 1
 
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 0))
+    row += 1
+
+    ttk.Label(frame, text=t("vocabulary_label")).grid(row=row, column=0, sticky="nw", **pad)
+    vocabulary_text = tk.Text(frame, width=40, height=4, wrap="word")
+    vocabulary_text.insert("1.0", "\n".join(cfg.get("vocabulary", [])))
+    vocabulary_text.grid(row=row, column=1, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(
+        frame, text=t("vocabulary_note"), foreground="gray", justify="left",
+    ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
     # ==== Tab: LLM ====
 
     row = 0
@@ -755,6 +769,12 @@ def open_settings_window(
         if commands != cfg.get("voice_commands", {}):
             changed["voice_commands"] = dict(commands)
 
+        new_vocabulary = [
+            line.strip() for line in vocabulary_text.get("1.0", "end").splitlines() if line.strip()
+        ]
+        if new_vocabulary != cfg.get("vocabulary", []):
+            changed["vocabulary"] = new_vocabulary
+
         try:
             new_log_max_lines = int(log_max_lines_var.get().strip())
             new_log_keep_lines = int(log_keep_lines_var.get().strip())
@@ -772,6 +792,8 @@ def open_settings_window(
             for key, value in changed.items():
                 if key == "voice_commands":
                     update_voice_commands(value)
+                elif key in ("vocabulary", "custom_models"):
+                    update_list_value(key, value)
                 else:
                     update_config_value(key, value)
         except Exception as e:

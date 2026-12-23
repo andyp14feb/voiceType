@@ -197,6 +197,11 @@ _STRINGS = {
     "models_btn_add": {"id": "Download & Pakai", "en": "Download & Use"},
     "models_custom_added": {"id": "Model custom ditambahkan & sedang dipakai", "en": "Custom model added & now active"},
     "models_custom_remove_confirm": {"id": "Hapus model custom ini dari daftar?", "en": "Remove this custom model from the list?"},
+    "vocabulary_label": {"id": "Vocabulary (nama/istilah)", "en": "Vocabulary (names/terms)"},
+    "vocabulary_note": {
+        "id": "Satu nama/istilah per baris (nama orang, singkatan, jargon). Dikirim ke engine sebagai petunjuk konteks di setiap chunk, supaya kata-kata ini lebih sering terdengar benar.",
+        "en": "One name/term per line (person names, abbreviations, jargon). Sent to the engine as a context hint on every chunk, so these words are more likely transcribed correctly.",
+    },
 
     "caption_title": {"id": "VoiceType - Live Caption", "en": "VoiceType - Live Caption"},
     "caption_copy": {"id": "Copy ke clipboard", "en": "Copy to clipboard"},
