@@ -19,6 +19,8 @@ ENGINE_LABEL_KEYS = {
     "whisper_small": "engine_whisper_small",
     "whisper_medium": "engine_whisper_medium",
     "whisper_large_gpu": "engine_whisper_large_gpu",
+    "whisper_large_v3_cpu": "engine_whisper_large_v3_cpu",
+    "whisper_distil_large_v3": "engine_whisper_distil_large_v3",
     "groq": "engine_groq",
     "openai": "engine_openai",
     "openai_compatible": "engine_openai_compatible",
@@ -27,7 +29,11 @@ ENGINE_LABEL_KEYS = {
 
 def engine_label(name: str) -> str:
     key = ENGINE_LABEL_KEYS.get(name)
-    return t(key) if key else (name or "?")
+    if key:
+        return t(key)
+    if name and name.startswith("custom:"):
+        return f"Custom: {name[len('custom:'):]}"
+    return name or "?"
 
 
 # Kept for any external caller still expecting a plain {name: label} dict -

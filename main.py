@@ -727,6 +727,7 @@ class VoiceTypeApp:
                 on_show_about=self.show_about,
                 on_compare_last_chunk=self.compare_last_chunk,
                 on_show_log=self.show_log,
+                on_switch_engine=self.switch_engine,
             )
             top.bind("<Destroy>", lambda e: clear_flag() if e.widget is top else None)
         except Exception as e:

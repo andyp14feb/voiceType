@@ -36,6 +36,8 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("push_to_talk_mouse_button", None)
     cfg.setdefault("input_device", None)
     cfg.setdefault("voice_commands", {})
+    cfg.setdefault("vocabulary", [])
+    cfg.setdefault("custom_models", [])
     cfg.setdefault("vad_threshold", 0.002)
     cfg.setdefault("min_speech_rms", 0.0015)
     cfg.setdefault("chunk_silence_timeout", 0.45)
@@ -101,6 +103,30 @@ def update_config_value(key: str, value, path: str = DEFAULT_CONFIG_PATH) -> Non
         text = pattern.sub(new_line, text, count=1)
     else:
         text = text.rstrip("\n") + f"\n{new_line}\n"
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def update_list_value(key: str, items: list, path: str = DEFAULT_CONFIG_PATH) -> None:
+    """Rewrites a whole `key:` YAML list-of-scalars block in place (same
+    block-replace approach as update_voice_commands, but for a plain list
+    of strings like `vocabulary` or `custom_models` instead of a
+    phrase->action mapping)."""
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    if items:
+        lines = [f"{key}:"] + [f"  - {_format_yaml_scalar(item)}" for item in items]
+    else:
+        lines = [f"{key}: []"]
+    block = "\n".join(lines) + "\n"
+
+    pattern = re.compile(rf"^{re.escape(key)}:.*?(?=^\S|\Z)", re.MULTILINE | re.DOTALL)
+    if pattern.search(text):
+        text = pattern.sub(block, text, count=1)
+    else:
+        text = text.rstrip("\n") + f"\n{block}"
 
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)

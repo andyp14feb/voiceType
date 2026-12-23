@@ -208,6 +208,16 @@ def build_engine(cfg: dict):
             model_size="large-v3-turbo", language=language, device="cuda",
             compute_type=cfg.get("whisper_gpu_compute_type", "float16"),
         )
+    if engine_name == "whisper_large_v3_cpu":
+        return WhisperLocalEngine(model_size="Systran/faster-whisper-large-v3", language=language)
+    if engine_name == "whisper_distil_large_v3":
+        return WhisperLocalEngine(model_size="Systran/faster-distil-whisper-large-v3", language=language)
+    if engine_name.startswith("custom:"):
+        # A user-added HF repo id of a CTranslate2-converted Whisper model
+        # (Settings -> Manajemen Model -> "Tambah model custom") - same
+        # WhisperLocalEngine, just with the repo id typed in instead of
+        # picked from the built-in list.
+        return WhisperLocalEngine(model_size=engine_name[len("custom:"):], language=language)
     if engine_name == "groq":
         return GroqCloudEngine(api_key=cfg.get("groq_api_key", ""), language=language)
     if engine_name == "openai":
@@ -226,5 +236,6 @@ def build_engine(cfg: dict):
 
     raise ValueError(
         f"Engine tidak dikenal: {engine_name!r}. Pilih whisper_small | whisper_medium | "
-        "whisper_large_gpu | groq | openai | openai_compatible"
+        "whisper_large_gpu | whisper_large_v3_cpu | whisper_distil_large_v3 | "
+        "groq | openai | openai_compatible"
     )

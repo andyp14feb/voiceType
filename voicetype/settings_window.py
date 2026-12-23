@@ -17,7 +17,8 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk, messagebox, filedialog
 
-from .config import update_config_value, update_voice_commands, DEFAULT_CONFIG_PATH
+from .config import update_config_value, update_voice_commands, update_list_value, DEFAULT_CONFIG_PATH
+from . import model_catalog
 from .key_capture import capture_hotkey_combo, capture_single_key, capture_mouse_combo
 from .version import VERSION
 from .i18n import t, set_language, get_language
@@ -35,6 +36,7 @@ _LOGO_PATH = os.path.join(_BASE_DIR, "voicetype", "icon.ico")
 def open_settings_window(
     parent_root: tk.Tk, cfg: dict, on_saved,
     on_show_stats=None, on_show_about=None, on_compare_last_chunk=None, on_show_log=None,
+    on_switch_engine=None,
 ):
     """Opens the settings window as a Toplevel of `parent_root`. `on_saved`
     is called (on the Tk thread) after the user clicks Save, with the dict
@@ -111,6 +113,7 @@ def open_settings_window(
     tab_dictation = ttk.Frame(notebook)
     tab_llm = ttk.Frame(notebook)
     tab_commands = ttk.Frame(notebook)
+    tab_models = ttk.Frame(notebook)
     tab_backup = ttk.Frame(notebook)
     tab_more = ttk.Frame(notebook)
 
@@ -119,6 +122,7 @@ def open_settings_window(
     notebook.add(tab_dictation, text=t("tab_dictation"))
     notebook.add(tab_llm, text=t("tab_llm"))
     notebook.add(tab_commands, text=t("tab_commands"))
+    notebook.add(tab_models, text=t("tab_models"))
     notebook.add(tab_backup, text=t("tab_backup"))
     notebook.add(tab_more, text=t("tab_more"))
 
@@ -385,6 +389,182 @@ def open_settings_window(
     ttk.Label(
         frame, text=t("cmd_note"), foreground="gray", justify="left",
     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
+    row += 1
+
+    # ==== Tab: Manajemen Model (download/hapus model Whisper lokal) ====
+
+    row = 0
+    frame = tab_models
+
+    ttk.Label(
+        frame, text=t("models_intro"), foreground="gray", justify="left", wraplength=480,
+    ).grid(row=row, column=0, columnspan=4, sticky="w", **pad)
+    row += 1
+
+    ttk.Label(
+        frame, text=t("models_compat_note"), foreground="#946c00", justify="left", wraplength=480,
+    ).grid(row=row, column=0, columnspan=4, sticky="w", **pad)
+    row += 1
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=4, sticky="ew", padx=10, pady=(2, 4))
+    row += 1
+
+    # Its own grid container (not just "the next grid row of `frame`") so
+    # rows added later (when a custom model is downloaded) only grow this
+    # one cell - they can never collide with the "add custom model" form
+    # placed below it, which is positioned by `frame`'s own row numbers.
+    table_container = ttk.Frame(frame)
+    table_container.grid(row=row, column=0, columnspan=4, sticky="w")
+    row += 1
+
+    ttk.Label(table_container, text=t("models_col_model"), font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", **pad)
+    ttk.Label(table_container, text=t("models_col_size"), font=("Segoe UI", 9, "bold")).grid(row=0, column=1, sticky="w", **pad)
+    ttk.Label(table_container, text=t("models_col_status"), font=("Segoe UI", 9, "bold")).grid(row=0, column=2, sticky="w", **pad)
+
+    _model_widgets = {}  # model id -> {"size_var", "status_var", "download_btn", "delete_btn"}
+    _table_row = [1]  # row 0 is the header above
+    # Recommended models + whatever custom HF repo ids were added earlier
+    # (persisted in cfg["custom_models"]) all show up in the same table,
+    # keyed by their engine name so download/delete/switch all share one
+    # code path regardless of which list a model came from.
+    custom_models = list(cfg.get("custom_models", []))
+
+    def _model_label(model):
+        return t(model["label_key"]) if model.get("label_key") else model["label_text"]
+
+    def _refresh_model_row(model):
+        widgets = _model_widgets.get(model["id"])
+        if widgets is None:
+            return
+        status = model_catalog.model_status(model["cache_repo_id"])
+        if status["downloaded"]:
+            size_mb = status["size_mb"] or model["approx_size_mb"]
+            widgets["size_var"].set(f"{size_mb:.0f} MB" if size_mb else "?")
+            widgets["status_var"].set(t("models_downloaded"))
+            widgets["download_btn"].config(state="disabled")
+            widgets["delete_btn"].config(state="normal")
+        else:
+            widgets["size_var"].set(f"~{model['approx_size_mb']} MB" if model["approx_size_mb"] else "?")
+            widgets["status_var"].set(t("models_not_downloaded"))
+            widgets["download_btn"].config(state="normal")
+            widgets["delete_btn"].config(state="disabled" if not model.get("is_custom") else "normal")
+
+    def _on_download(model, use_after=False):
+        widgets = _model_widgets[model["id"]]
+        widgets["status_var"].set(t("models_downloading"))
+        widgets["download_btn"].config(state="disabled")
+        widgets["delete_btn"].config(state="disabled")
+
+        def on_done():
+            def _finish():
+                _refresh_model_row(model)
+                if use_after and on_switch_engine:
+                    on_switch_engine(model["engine"])
+                    messagebox.showinfo("VoiceType", t("models_custom_added"), parent=top)
+            top.after(0, _finish)
+
+        def on_error(e):
+            def _show():
+                messagebox.showerror(
+                    "VoiceType", f"{t('models_download_failed')}: {e}", parent=top,
+                )
+                _refresh_model_row(model)
+            top.after(0, _show)
+
+        model_catalog.download_model_async(model["repo_id"], on_done, on_error)
+
+    def _on_delete(model):
+        if not messagebox.askyesno(
+            "VoiceType", f"{t('models_btn_delete')}: {_model_label(model)}?", parent=top,
+        ):
+            return
+        try:
+            model_catalog.delete_model(model["cache_repo_id"])
+        except Exception as e:
+            messagebox.showerror("VoiceType", str(e), parent=top)
+        if model.get("is_custom"):
+            if model["repo_id"] in custom_models:
+                custom_models.remove(model["repo_id"])
+            try:
+                update_list_value("custom_models", custom_models)
+            except Exception as e:
+                messagebox.showerror("VoiceType", str(e), parent=top)
+            for widget in _model_widgets.pop(model["id"]).values():
+                try:
+                    widget.destroy()
+                except AttributeError:
+                    pass  # a StringVar, not a widget
+        else:
+            _refresh_model_row(model)
+
+    def _add_model_row(model):
+        r = _table_row[0]
+        name_label = ttk.Label(table_container, text=_model_label(model))
+        name_label.grid(row=r, column=0, sticky="w", **pad)
+        size_var = tk.StringVar(value="")
+        size_label = ttk.Label(table_container, textvariable=size_var, foreground="gray")
+        size_label.grid(row=r, column=1, sticky="w", **pad)
+        status_var = tk.StringVar(value="")
+        status_label = ttk.Label(table_container, textvariable=status_var)
+        status_label.grid(row=r, column=2, sticky="w", **pad)
+        btn_cell = ttk.Frame(table_container)
+        btn_cell.grid(row=r, column=3, sticky="w", **pad)
+        download_btn = ttk.Button(btn_cell, text=t("models_btn_download"), command=lambda m=model: _on_download(m))
+        download_btn.pack(side="left")
+        delete_btn = ttk.Button(btn_cell, text=t("models_btn_delete"), command=lambda m=model: _on_delete(m))
+        delete_btn.pack(side="left", padx=(4, 0))
+        _model_widgets[model["id"]] = {
+            "size_var": size_var, "status_var": status_var,
+            "download_btn": download_btn, "delete_btn": delete_btn,
+            "_name_label": name_label, "_size_label": size_label,
+            "_status_label": status_label, "_btn_cell": btn_cell,
+        }
+        _table_row[0] += 1
+        _refresh_model_row(model)
+
+    for _model in model_catalog.MODELS:
+        _add_model_row(_model)
+    for _model in model_catalog.custom_entries(cfg):
+        _add_model_row(_model)
+
+    ttk.Separator(frame, orient="horizontal").grid(row=row, column=0, columnspan=4, sticky="ew", padx=10, pady=(6, 4))
+    row += 1
+
+    ttk.Label(frame, text=t("models_custom_title"), font=("Segoe UI", 9, "bold")).grid(
+        row=row, column=0, columnspan=4, sticky="w", **pad,
+    )
+    row += 1
+
+    custom_repo_var = tk.StringVar(value="")
+    custom_cell = ttk.Frame(frame)
+    custom_cell.grid(row=row, column=0, columnspan=4, sticky="w", **pad)
+    ttk.Entry(custom_cell, textvariable=custom_repo_var, width=40).pack(side="left")
+
+    def _on_add_custom():
+        repo_id = custom_repo_var.get().strip()
+        # Accept a pasted huggingface.co URL, not just a bare repo id.
+        repo_id = repo_id.removeprefix("https://huggingface.co/").removeprefix("http://huggingface.co/").strip("/")
+        if not repo_id:
+            return
+        if repo_id not in custom_models:
+            custom_models.append(repo_id)
+            try:
+                update_list_value("custom_models", custom_models)
+            except Exception as e:
+                messagebox.showerror("VoiceType", str(e), parent=top)
+                return
+        custom_repo_var.set("")
+        model = model_catalog.custom_entries({"custom_models": [repo_id]})[0]
+        if model["id"] not in _model_widgets:
+            _add_model_row(model)
+        _on_download(model, use_after=True)
+
+    ttk.Button(custom_cell, text=t("models_btn_add"), command=_on_add_custom).pack(side="left", padx=(6, 0))
+    row += 1
+
+    ttk.Label(
+        frame, text=t("models_custom_hint"), foreground="gray", justify="left", wraplength=480,
+    ).grid(row=row, column=0, columnspan=4, sticky="w", **pad)
     row += 1
 
     # ==== Tab: Log & Backup ====
