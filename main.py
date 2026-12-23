@@ -39,6 +39,7 @@ from voicetype import llm
 from voicetype.app_log import log, configure_rotation
 from voicetype.transcript_log import log_transcript
 from voicetype import stats
+from voicetype import history
 from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
 from voicetype.tray import TrayApp, engine_label
@@ -544,6 +545,10 @@ class VoiceTypeApp:
         tokens = parse(text, voice_commands)
         tokens, self._capitalize_next = apply_capitalization(tokens, self._capitalize_next)
         self._emit(tokens)
+        history.add_entry(
+            text, engine=self.cfg.get("engine", "?"), duration=duration, elapsed=elapsed,
+            retention_days=self.cfg.get("history_retention_days", history.DEFAULT_RETENTION_DAYS),
+        )
         # Only OS keystrokes are undoable - in "caption_only"/"clipboard"
         # mode nothing was typed into any app, so there's nothing for the
         # undo hotkey to remove.
@@ -725,6 +730,15 @@ class VoiceTypeApp:
         from voicetype.log_window import open_log_window
         open_log_window(self._tk_root, self.cfg, on_line_count_changed=self._apply_settings_changes)
 
+    def show_history(self):
+        if self._tk_root is None:
+            return
+        self._tk_root.after(0, self._build_history_window)
+
+    def _build_history_window(self):
+        from voicetype.history_window import open_history_window
+        open_history_window(self._tk_root, self.cfg, on_retention_changed=self._apply_settings_changes)
+
     def open_settings(self):
         if self._settings_open or self._tk_root is None:
             return
@@ -743,6 +757,7 @@ class VoiceTypeApp:
                 on_compare_last_chunk=self.compare_last_chunk,
                 on_show_log=self.show_log,
                 on_switch_engine=self.switch_engine,
+                on_show_history=self.show_history,
             )
             top.bind("<Destroy>", lambda e: clear_flag() if e.widget is top else None)
         except Exception as e:

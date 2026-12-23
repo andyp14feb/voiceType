@@ -38,6 +38,7 @@ def load_config(path: str = DEFAULT_CONFIG_PATH) -> dict:
     cfg.setdefault("voice_commands", {})
     cfg.setdefault("vocabulary", [])
     cfg.setdefault("custom_models", [])
+    cfg.setdefault("history_retention_days", 7)
     cfg.setdefault("vad_threshold", 0.002)
     cfg.setdefault("min_speech_rms", 0.0015)
     cfg.setdefault("chunk_silence_timeout", 0.45)

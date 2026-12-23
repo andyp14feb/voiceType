@@ -36,7 +36,7 @@ _LOGO_PATH = os.path.join(_BASE_DIR, "voicetype", "icon.ico")
 def open_settings_window(
     parent_root: tk.Tk, cfg: dict, on_saved,
     on_show_stats=None, on_show_about=None, on_compare_last_chunk=None, on_show_log=None,
-    on_switch_engine=None,
+    on_switch_engine=None, on_show_history=None,
 ):
     """Opens the settings window as a Toplevel of `parent_root`. `on_saved`
     is called (on the Tk thread) after the user clicks Save, with the dict
@@ -677,6 +677,13 @@ def open_settings_window(
         frame, text=t("tray_about"),
         command=(lambda: on_show_about()) if on_show_about else None,
         state="normal" if on_show_about else "disabled",
+    ).grid(row=row, column=0, sticky="w", **pad)
+    row += 1
+
+    ttk.Button(
+        frame, text=t("tray_history"),
+        command=(lambda: on_show_history()) if on_show_history else None,
+        state="normal" if on_show_history else "disabled",
     ).grid(row=row, column=0, sticky="w", **pad)
     row += 1
 
