@@ -48,29 +48,43 @@ if (-not (Test-Path "dist\VoiceType\VoiceType.exe")) {
 New-Item -ItemType Directory -Force -Path dist_installer | Out-Null
 
 # Pass the just-built app's actual version (X.Y.Z, Z = git commit count -
-# see voicetype/version.py) through to the installer, so AppVersion
-# always matches what the .exe itself reports instead of a hardcoded
-# fallback in installer.iss going stale.
+# see voicetype/version.py) and commit through to the installer, so
+# AppVersion always matches what the .exe itself reports instead of a
+# hardcoded fallback in installer.iss going stale, and the .exe's own
+# filename carries exactly when/from which commit it was built.
 $appVersion = $null
+$buildCommit = $null
 $buildInfoPath = "dist\VoiceType\build_info.txt"
 if (Test-Path $buildInfoPath) {
     $versionLine = Get-Content $buildInfoPath | Where-Object { $_ -match '^Version:' } | Select-Object -First 1
     if ($versionLine) {
         $appVersion = ($versionLine -split ':', 2)[1].Trim()
     }
+    $commitLine = Get-Content $buildInfoPath | Where-Object { $_ -match '^Commit:' } | Select-Object -First 1
+    if ($commitLine) {
+        $buildCommit = ($commitLine -split ':', 2)[1].Trim()
+    }
 }
 if (-not $appVersion) {
     Write-Output "Tidak bisa membaca versi dari $buildInfoPath - installer akan pakai versi fallback di installer.iss."
 }
 
-Write-Output "Membuat installer dengan Inno Setup ..."
-if ($appVersion) {
-    & $iscc "/DMyAppVersionOverride=$appVersion" installer.iss
+$outputBaseFilename = $null
+if ($buildCommit) {
+    $buildTimestamp = Get-Date -Format "yyyyMMddHHmm"
+    $outputBaseFilename = "VoiceType-Setup_${buildTimestamp}_${buildCommit}"
 } else {
-    & $iscc installer.iss
+    Write-Output "Tidak bisa membaca commit dari $buildInfoPath - installer akan pakai nama file fallback di installer.iss."
 }
+
+Write-Output "Membuat installer dengan Inno Setup ..."
+$isccArgs = @()
+if ($appVersion) { $isccArgs += "/DMyAppVersionOverride=$appVersion" }
+if ($outputBaseFilename) { $isccArgs += "/DMyOutputBaseFilenameOverride=$outputBaseFilename" }
+& $iscc @isccArgs installer.iss
 if ($LASTEXITCODE -ne 0) {
     throw "ISCC gagal (exit code $LASTEXITCODE) - lihat error di atas."
 }
 
-Write-Output "Selesai. Installer ada di dist_installer\VoiceType-Setup.exe"
+$finalName = if ($outputBaseFilename) { "$outputBaseFilename.exe" } else { "VoiceType-Setup.exe" }
+Write-Output "Selesai. Installer ada di dist_installer\$finalName"

@@ -22,6 +22,15 @@
 ; ({{...}) when referenced inside [Setup] values, where a single brace
 ; starts a constant-name lookup.
 #define MyAppId "{B8C9A2E4-6F1D-4A3B-9E7C-VOICETYPE001}"
+; build_installer.ps1 also passes /DMyOutputBaseFilenameOverride=
+; VoiceType-Setup_yyyymmddhhmm_<commit>, so the installer's own filename
+; carries exactly when (and from which commit) it was built - this
+; hardcoded fallback is only used when installer.iss is compiled directly.
+#ifdef MyOutputBaseFilenameOverride
+  #define MyOutputBaseFilename MyOutputBaseFilenameOverride
+#else
+  #define MyOutputBaseFilename "VoiceType-Setup"
+#endif
 
 [Setup]
 AppId={{B8C9A2E4-6F1D-4A3B-9E7C-VOICETYPE001}
@@ -32,7 +41,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=dist_installer
-OutputBaseFilename=VoiceType-Setup
+OutputBaseFilename={#MyOutputBaseFilename}
 Compression=lzma2
 SolidCompression=yes
 ; dist\VoiceType already contains the whisper_small model (~150MB) plus
