@@ -465,7 +465,7 @@ def open_settings_window(
 
     def _on_download(model, use_after=False):
         widgets = _model_widgets[model["id"]]
-        widgets["status_var"].set(t("models_downloading"))
+        widgets["status_var"].set(f"{t('models_downloading')} 0%")
         widgets["download_btn"].config(state="disabled")
         widgets["delete_btn"].config(state="disabled")
 
@@ -485,7 +485,16 @@ def open_settings_window(
                 _refresh_model_row(model)
             top.after(0, _show)
 
-        model_catalog.download_model_async(model["repo_id"], on_done, on_error)
+        def on_progress(percent):
+            def _update():
+                if widgets["status_var"].get().startswith(t("models_downloading")):
+                    widgets["status_var"].set(f"{t('models_downloading')} {percent:.0f}%")
+            try:
+                top.after(0, _update)
+            except Exception:
+                pass  # window was destroyed mid-download
+
+        model_catalog.download_model_async(model["repo_id"], on_done, on_error, on_progress)
 
     def _on_delete(model):
         if not messagebox.askyesno(

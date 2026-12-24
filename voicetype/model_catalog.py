@@ -97,16 +97,56 @@ def model_status(cache_repo_id: str) -> dict:
     return {"downloaded": False, "size_mb": None}
 
 
-def download_model_async(repo_id: str, on_done, on_error):
+_SNAPSHOT_ALLOW_PATTERNS = [
+    "config.json",
+    "preprocessor_config.json",
+    "model.bin",
+    "tokenizer.json",
+    "vocabulary.*",
+]
+
+
+def download_model_async(repo_id: str, on_done, on_error, on_progress=None):
     """Downloads (or verifies, if already cached) a model in a background
-    thread - loading WhisperModel is the simplest way to trigger
-    faster-whisper's own download-into-cache logic, the exact same path
-    it already takes the first time that model is actually used for
-    transcription. on_done()/on_error(exc) are called from that thread,
-    NOT the Tk main thread - callers touching Tk widgets must marshal back
-    via root.after(0, ...)."""
+    thread. on_progress(percent: float) (optional) is called repeatedly
+    with 0-100 as the download advances - faster-whisper's own
+    download_model() hardcodes a disabled tqdm, so to get real numbers
+    this calls huggingface_hub.snapshot_download() directly (same repo
+    id resolution and allow_patterns faster-whisper's download_model()
+    uses) with a tqdm_class that forwards each update, then builds the
+    WhisperModel normally - by then the files are already cached, so
+    that call just loads them instead of downloading again.
+    on_done()/on_error(exc) are called from that thread, NOT the Tk main
+    thread - callers touching Tk widgets must marshal back via
+    root.after(0, ...)."""
     def _worker():
         try:
+            import re
+            import huggingface_hub
+            from tqdm import tqdm as base_tqdm
+            from faster_whisper.utils import _MODELS
+
+            if re.match(r".*/.*", repo_id):
+                resolved_repo_id = repo_id
+            else:
+                resolved_repo_id = _MODELS.get(repo_id, repo_id)
+
+            class _ProgressTqdm(base_tqdm):
+                def update(self, n=1):
+                    result = super().update(n)
+                    if on_progress is not None and self.total:
+                        try:
+                            on_progress(min(100.0, 100.0 * self.n / self.total))
+                        except Exception:
+                            pass
+                    return result
+
+            huggingface_hub.snapshot_download(
+                resolved_repo_id,
+                allow_patterns=_SNAPSHOT_ALLOW_PATTERNS,
+                tqdm_class=_ProgressTqdm,
+            )
+
             from faster_whisper import WhisperModel
             WhisperModel(repo_id, device="cpu", compute_type="int8")
             on_done()

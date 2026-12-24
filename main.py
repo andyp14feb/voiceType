@@ -42,7 +42,7 @@ from voicetype import stats
 from voicetype import history
 from voicetype.version import get_about_text
 from voicetype.typer import execute, count_typed_chars, undo_chars
-from voicetype.tray import TrayApp, engine_label
+from voicetype.tray import TrayApp, engine_label, ENGINE_LABEL_KEYS
 from voicetype.settings_window import open_settings_window
 from voicetype.live_caption_window import open_live_caption_window, apply_tokens as apply_caption_tokens
 from voicetype.result_window import show_text_result
@@ -325,9 +325,20 @@ class VoiceTypeApp:
             get_threshold=(lambda: self.cfg.get("vad_threshold", 0.002)) if show_meter else None,
             get_stats=stats.get_today_stats,
             get_engine_name=lambda: engine_label(self.cfg.get("engine")),
+            get_engine_id=lambda: self.cfg.get("engine"),
             get_processing=lambda: self._processing_status,
             get_live_status=self._get_live_status,
+            on_open_settings=self.open_settings,
+            on_switch_engine=self.switch_engine,
+            list_engines=self._list_engine_choices,
         )
+
+    def _list_engine_choices(self):
+        choices = [(name, engine_label(name)) for name in ENGINE_LABEL_KEYS]
+        for repo_id in self.cfg.get("custom_models", []):
+            name = f"custom:{repo_id}"
+            choices.append((name, engine_label(name)))
+        return choices
 
     def _get_live_status(self):
         return {

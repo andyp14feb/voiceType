@@ -46,7 +46,8 @@ _INDICATOR_POLL_MS = 250
 def open_live_caption_window(
     parent_root: tk.Tk, on_close=None, get_level=None, get_threshold=None,
     get_stats=None, get_engine_name=None, get_processing=None,
-    get_live_status=None,
+    get_live_status=None, on_open_settings=None, on_switch_engine=None,
+    list_engines=None, get_engine_id=None,
 ):
     """on_close() (optional) is called when the window is actually
     destroyed (its own close button), so the caller can drop its
@@ -59,7 +60,17 @@ def open_live_caption_window(
     get_live_status() (optional, zero-arg callable returning a dict
     with "listening"/"processing_chunk"/"llm_waiting" bools and a
     "chunk_progress" string) feeds the status-lamp row. Omit any of
-    these to leave that part blank/off."""
+    these to leave that part blank/off.
+
+    on_open_settings() (optional, zero-arg) opens the Settings window
+    from a button here, so switching engine or tweaking anything else
+    doesn't require hunting for the tray icon. list_engines()
+    (optional, zero-arg, returns a list of (name, label) tuples),
+    get_engine_id() (optional, zero-arg, returns the current raw
+    engine name - distinct from get_engine_name()'s human label, used
+    only in the info text) and on_switch_engine(name) feed an
+    engine-picker Combobox next to it - same switch_engine() the tray
+    menu already uses, so picking one here behaves identically."""
     top = tk.Toplevel(parent_root)
     top.title(t("caption_title"))
     top.geometry(f"{_WIDTH}x{_HEIGHT + _METER_HEIGHT + 30}")
@@ -120,7 +131,41 @@ def open_live_caption_window(
 
     ttk.Button(btn_row, text=t("caption_copy"), command=on_copy).pack(side="left")
     ttk.Button(btn_row, text=t("caption_clear"), command=on_clear).pack(side="left", padx=(6, 0))
+    if on_open_settings is not None:
+        ttk.Button(
+            btn_row, text=t("caption_settings"), command=on_open_settings,
+        ).pack(side="left", padx=(6, 0))
     ttk.Button(btn_row, text=t("close"), command=top.destroy).pack(side="right")
+
+    engine_var = tk.StringVar()
+    engine_combo = None
+    if list_engines is not None and on_switch_engine is not None:
+        engine_combo = ttk.Combobox(btn_row, textvariable=engine_var, state="readonly", width=20)
+        engine_combo.pack(side="right", padx=(0, 6))
+
+        def _refresh_engine_choices():
+            try:
+                choices = list_engines() or []
+            except Exception:
+                choices = []
+            engine_combo._names = [name for name, _label in choices]
+            engine_combo["values"] = [label for _name, label in choices]
+            current = get_engine_id() if get_engine_id else None
+            for name, label in choices:
+                if name == current:
+                    engine_var.set(label)
+                    break
+
+        def _on_engine_picked(_event=None):
+            try:
+                idx = engine_combo.current()
+                if idx >= 0:
+                    on_switch_engine(engine_combo._names[idx])
+            except Exception:
+                pass
+
+        engine_combo.bind("<<ComboboxSelected>>", _on_engine_picked)
+        _refresh_engine_choices()
 
     def _on_destroy(event):
         if event.widget is top and on_close:
@@ -178,6 +223,15 @@ def open_live_caption_window(
             except Exception:
                 pass
         info_text.config(text="\n".join(parts))
+        if engine_combo is not None and get_engine_id is not None:
+            try:
+                current = get_engine_id()
+                names = getattr(engine_combo, "_names", [])
+                idx = names.index(current) if current in names else -1
+                if idx >= 0 and engine_combo.current() != idx:
+                    engine_combo.current(idx)
+            except Exception:
+                pass
         try:
             top.after(_STATUS_POLL_MS, poll_status)
         except tk.TclError:
